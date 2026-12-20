@@ -505,7 +505,8 @@ Log the address plus a disassembly snippet, the 6/6 symbols and the LSM order.
 `scripts/derive_conf.py` automates §2.1–§2.5 and refuses to write a profile
 when a critical constant cannot be established. It is a starting point for a
 port, **not** a substitute for the gates: F1 and F6–F16 still have to be run
-and logged.
+and logged. With `--tls-ko` it derives a DirtyWrap profile instead (see
+"DirtyWrap profiles in brief"), which needs no disassembly:
 
 ```sh
 vmlinux-to-elf Image vmlinux.elf
@@ -680,7 +681,13 @@ timer --conf conf/cve-2026-98260/<release>.conf selfcheck
 
 If the port workspace has `validate_conf.py`, run it too: it re-derives every
 constant from the factory `vmlinux` + BTF and diffs the result against your
-profile.
+profile. Two setup steps for a new Samsung port, or it silently cross-checks
+nothing while still printing 0 errors:
+
+- copy the kernel under `work/samsung-qemu/<device>/` as `vmlinux.elf`
+  (from `vmlinux-to-elf`), next to `kernel.raw` and `btf.bin`;
+- write the factory **`Image`** sha256 first in the conf header — the validator
+  takes the first one it sees as the image hash and skips trees that differ.
 
 **Gate F6 is:** 0 validator errors, 0 `selfcheck` failures, correct `target`
 output, wrong banner refused, and `tools/selftest/run.sh` passing.
@@ -965,6 +972,21 @@ the `system_dlkm` copy built for that exact banner (the kernel checks
 the factory OTA for the build; a targeted module from a sibling build with the
 same banner works only when its `vermagic` line is byte-identical.
 
+Because the profile is only those two inputs, `derive_conf.py --tls-ko`
+writes it mechanically from the Image and the module:
+
+```sh
+scripts/derive_conf.py --image Image --tls-ko tls.ko \
+    --device "Redmi Note 15 Pro 4G" \
+    --output conf/cve-2026-145930/<release>.conf
+```
+
+It refuses the pair instead of emitting a plausible profile when the two do
+not belong together: another build's vermagic, a `.ko` that is not the `tls`
+module (every module in one `system_dlkm` shares the vermagic, so `zram.ko`
+would otherwise pass), or a file whose header cannot be read. `--boot-img`
+works in place of `--image`.
+
 There is nothing else to derive, so validation is: `insmod tls.ko` returns 0
 and the merged binary's own `setup` mode prints `payload=1028 changed=960` as
 uid 2000 in QEMU on that banner:
@@ -1037,6 +1059,15 @@ binary does not embed a `ksud`: it copies the app-staged pair from
 `/data/local/tmp/w/ksud`, else the installed manager's own
 `lib/arm64*/libksud.so`. With neither, KernelSU is skipped - not fatal, SELinux
 is still made permissive.
+
+`late-load rc=0` means the CLI accepted the invocation, not that the module
+loaded: KernelSU ≥ 3.3.0 daemonizes first, so `init_module` runs in a detached
+grandchild with stdout on `/dev/null` and errors reach logcat under `KernelSU`
+only. When the module does not appear in `/proc/modules` the stage copies
+`logcat -d -s KernelSU` and the matching `dmesg` lines into the run log as
+`[ksu] logcat …` / `[ksu] kmsg …`. The module resolves its unexported imports
+(`commit_creds`, `kallsyms_lookup_name`, `selinux_state`, …) through
+`/proc/kallsyms`, so `kptr_restrict=2` fails the load with no loader output.
 
 ## Samsung profiles in brief
 

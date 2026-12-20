@@ -429,7 +429,10 @@ compressed Image/boot.img directly and reconstructs vmlinux with
 `vmlinux-to-elf` when `--vmlinux` is omitted. For Samsung, add `--samsung`;
 full derivation also emits the release prefix, manager pin and DEFEX table.
 `--inspect-samsung` prints the BTF-independent evidence for legacy kernels and
-never writes a partial conf.
+never writes a partial conf. `--tls-ko` derives a DirtyWrap profile instead:
+the Image gives the banner and page size, the module gives `tls_vermagic` and
+the size/sha256 pin, and a `.ko` for another banner or a non-`tls` module is
+refused rather than written.
 
 ### `timer_site` (F3)
 
@@ -737,6 +740,17 @@ the loader's required fields, and drives `RunDiagnostics`/`LogBundle` against
 host stubs: prompt thresholds, the scrubber, and the zip contents. **Gate:
 0 errors, `--selfcheck` 0 failures, `target` prints the profile, and a
 deliberately wrong banner is refused before any kernel access.**
+
+Two things about that validator are easy to trip on:
+
+- It finds a Samsung ELF only at
+  `<port tree>/work/samsung-qemu/<device>/vmlinux.elf`, with `kernel.raw` and
+  `btf.bin` beside it. A new A-series port has to be copied there, or the
+  report says `no vmlinux mapped for release` and nothing is cross-checked
+  (still 0 errors, so it is easy to mistake for a pass).
+- It reads the **first** `sha256 <hash>` line in the conf as the factory
+  `Image` hash and skips any tree whose image does not match. Put the `Image`
+  hash first; a `boot.img` hash in that slot silently drops the cross-check.
 
 ---
 
@@ -1200,7 +1214,8 @@ Grep the log; each line maps to one cause.
 | `not euid 0; not running a shell` | neither the euid plant nor the `setuid(0)` fallback produced euid 0 | check `cred_euid_off` in the conf (must be `cred_uid_off + 0x10`) |
 | `child died before it could report` + `child exit status=0` | the child was killed inside the credential endgame without a signal exit. On BBK/vivo builds this is a vendor root guard (secureguard family) reacting to a `setuid`-style transition; the current binary avoids it by planting `euid`, so seeing it means the binary is old or the euid plant missed and the fallback ran | use a binary with the two-word endgame; if it persists, the guard is triggered by something else — collect the bundle |
 | `KSU_STALE` | module uapi ≠ manager uapi | reboot, matching manager |
-| `KSU_MISSING` | no manager / `ksu_kmi` wrong | fix `ksu_kmi` |
+| `KSU_MISSING` | no manager found, `ksu_kmi` wrong, or the load itself failed. `rc=0` does **not** mean loaded: KernelSU ≥ 3.3.0 daemonizes first, so `init_module` runs in a detached grandchild and errors reach logcat only. The stage copies that into the run log as `[ksu] logcat …` / `[ksu] kmsg …` and the app quotes the first load-failure line | `Unknown symbol …` = module built for another banner; `no symbol version for` / `vermagic` = wrong `.ko` for this kernel; `kptr_restrict=2` with no loader line = kallsyms addresses were zeroed, so ksuinit had nothing to relocate against |
+| `[ksu] waiting for the module (Ns)` for the whole window, then `KSU_MISSING` | the detached loader is still going or died; the line is a heartbeat, not an error | compare with the `[ksu] logcat` block that follows it |
 | `[!] selinux verify miss enforce=1 plant=n` (then `[!] no verified selinux plant`) | the plant landed but `/sys/fs/selinux/enforce` still reads 1 after all six tries, so the profile's `selinux_state` target is wrong for this image. The classifier calls this `ksu_selinux_plant_failed`, structural | re-derive `selinux_state`; do not retry, no retry can fix a wrong target |
 | `[!] no verified selinux plant` **without** any verify miss above it | every plant lost its free race, so nothing was proved about the target. Classified `ksu_selinux_plant_exhausted`, racy | expected noise; if all six fail on a real device, check spray/settle before touching the conf |
 | `[!] cap verify miss ce=… plant=n` / `no verified cap plant` | same split for `CapEff`: a verify miss means the `cred_cap_off` write did not land (`ksu_cap_plant_failed`) | re-derive `cred_cap_off`; without a verify miss it is the same retry noise as above |
