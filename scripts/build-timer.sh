@@ -54,7 +54,7 @@ if [ "$WITH_DW" = 1 ] && [ -d "$ROOT/p7a/dirtywrap/src" ]; then
     # out at run time), not linked into this one.
     "$CC" -O2 -static -fno-stack-protector -fomit-frame-pointer \
         -Wl,-z,max-page-size=16384 $EXTRA -o blobs/bootstrap "$SRC/bootstrap.c"
-    cp "$SRC"/*.c "$SRC"/*.S "$SRC"/*.inc .
+    cp "$SRC"/*.c "$SRC"/*.S "$SRC"/*.inc "$SRC"/*.h .
     cp "$ROOT"/p7a/exploits.h .
     DW_SRCS="exp_dw.c elf_parser.c dw_netd_root_full.c dw_entry.c"
     DEFINE="-DTIMER_WITH_DIRTYWRAP"
@@ -98,6 +98,21 @@ fi
 
 "$CC" $LDFLAGS $DEFINE -Wl,-z,max-page-size=16384 \
     -o "$OUT" "$WORK/timer.o" "$WORK/dispatch.o" $DW_OBJS
+
+# The DirtyWrap record geometry, relocation filter and ELF planner are pure
+# logic, so they are checked on the host before the binary is called built.
+# A host compiler is only needed for this step; without one it is skipped.
+if [ -n "$DW_SRCS" ] && command -v cc >/dev/null 2>&1; then
+    HOSTTEST="$WORK/dw_geometry_test"
+    if cc -O1 -I "$ROOT/p7a/dirtywrap/src" -o "$HOSTTEST" \
+          "$ROOT/p7a/dirtywrap/test/dw_geometry_test.c" \
+          "$ROOT/p7a/dirtywrap/src/elf_parser.c"; then
+        ( cd "$ROOT" && "$HOSTTEST" ) || {
+            echo "error: DirtyWrap host test failed" >&2; exit 1; }
+    else
+        echo "warning: could not build the DirtyWrap host test" >&2
+    fi
+fi
 
 echo "built: $OUT"
 ls -l "$OUT"

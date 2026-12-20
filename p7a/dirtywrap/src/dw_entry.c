@@ -34,6 +34,10 @@
 
 /* Upstream CLI (its main is renamed at compile time). */
 int dw_root_command_main(int argc, char **argv);
+
+/* Attach TLS_TX to a throwaway socket and classify the result (exp_dw.c).
+ * Returns 0 when the primitive is available, -1 otherwise. */
+int dw_ktls_probe(char *why, size_t why_len);
 /* Set by this file from the profile's ksu_kmi so the staged dwroot.conf names
  * the module family for this build instead of guessing from uname -r. */
 extern const char *g_ksu_kmi_override;
@@ -208,16 +212,27 @@ int dw_root_main(int argc, char **argv) {
     int page_ok = !c.page_size || c.page_size == page;
 
     if (mode && !strcmp(mode, "selfcheck")) {
+        char tls[160];
+        int tls_ok = (dw_ktls_probe(tls, sizeof(tls)) == 0);
         printf("conf=%s\nexploit=%s\nrelease=%s\nrunning=%s\npage_size=%ld\n"
                "running_page_size=%ld\nksu_kmi=%s\ntls_module=%s\n"
-               "tls_vermagic=%s\n",
+               "tls_vermagic=%s\nktls=%s\n",
                conf_path, c.exploit[0] ? c.exploit : DIRTYWRAP_EXPLOIT_ID,
                c.release, u.release, c.page_size, page,
                c.ksu_kmi[0] ? c.ksu_kmi : "(none)",
                c.tls_module[0] ? c.tls_module : "(none)",
-               c.tls_vermagic[0] ? c.tls_vermagic : "(none)");
-        if (!release_ok || !page_ok || !c.tls_module[0])
+               c.tls_vermagic[0] ? c.tls_vermagic : "(none)", tls);
+        if (!release_ok || !page_ok || !c.tls_module[0]) {
+            /* Structural mismatch: the profile is for another build. */
             return 1;
+        }
+        if (!tls_ok) {
+            /* The profile matches, but the primitive is not available on this
+             * running kernel. Say which: a missing module is a deployment
+             * problem, a rejected crypto_info is a patched kernel. */
+            fprintf(stderr, "[-] kTLS unavailable: %s\n", tls);
+            return 3;
+        }
         return 0;
     }
 

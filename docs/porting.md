@@ -974,13 +974,57 @@ insmod tls.ko
 timer --conf conf/cve-2026-145930/<release>.conf setup
 ```
 
-The stage-1 write needs an Android userspace it does not have: `setup` resolves
-`/system/bin/iptables` (or `ip6tables`, `iptables-restore`) as an aarch64 ELF
-and splices over loopback TLS. The timer initramfs has neither, so it stops at
-`cannot parse ELF entry for known iptables targets` before the write; with an
-ELF in place the next stop is `TCP_ULP: No such file or directory`, the missing
-`tls.ko` from the line above. Both are environment limits, not profile
-failures.
+`scripts/qemu-dirtywrap.sh` does exactly that without a phone. It builds a
+throwaway initramfs, loads the `.ko`, drops to uid 2000 and runs one mode:
+
+```sh
+scripts/qemu-dirtywrap.sh --image Image --tls-ko tls.ko \
+    --conf conf/cve-2026-145930/<release>.conf --busybox busybox --mode setup
+```
+
+Both kernel-side inputs come from the same factory package. The Image is the
+boot image's kernel (page 4096, `kernel_size` at offset 8, then lz4/gzip); the
+module is `lib/modules/tls.ko` from that package's `system_dlkm` EROFS image
+(`fsck.erofs --extract=DIR system_dlkm.img`). Check them against the profile's
+`tls_size`/`tls_sha256` first: the kernel refuses a module with another
+vermagic, and the harness reports that as an `insmod` failure rather than
+pretending the write was tested.
+
+The modes are `target`, `selfcheck`, `setup` and `restore`, and the harness
+asserts the outcome each one claims. `setup` must print a non-zero `changed=`;
+`restore` must reach `[+] restore verified`. A listener timeout after a
+successful write is expected and not a failure: that stage re-execs netd,
+which an initramfs does not have. Two negative runs are worth keeping: a
+profile for another banner must be refused with no write, and `--no-tls-ko`
+must end as `tls_ulp_missing` (or `TCP_ULP: No such file`) with `changed=0`.
+
+`selfcheck` separates three failures that used to look identical: exit 1 is a
+profile for another build (release/page-size/`tls_module` mismatch), exit 3 is
+a matching profile whose primitive is unavailable, and its `ktls=` line says
+which — `tls_ulp_missing` (`tls.ko` not loaded), `selinux_denied`,
+`tls_tx_rejected` (ULP present, `crypto_info` refused: a patched kernel) or
+`loopback_down`. Load the module first, then `selfcheck`, before blaming the
+profile.
+
+The write itself is a transaction: every page-cache region is snapshotted
+before it is touched, an expected-bytes check refuses a page someone else
+already changed, and `cleanup` writes the originals back and verifies them.
+The one exception is the module image, which the kernel is still reading while
+`init_module` runs: it is restored only after `/dev/dfm0` appears
+(`/dev/dfm0` is created by `dfroot.c`'s own UMH command, so its presence proves
+the load finished). If the marker is absent the image is left patched and
+cleanup says so — a reboot is the reset, which is why one run per boot is still
+the rule.
+
+The stage-1 chain (netd re-exec, root shell, SELinux, KernelSU) needs an
+Android userspace: `setup` resolves `/system/bin/iptables` (or `ip6tables`,
+`iptables-restore`) as an aarch64 ELF and splices over loopback TLS, then
+triggers netd to re-exec it. An initramfs has no netd, so the run always ends
+at `listener did not come up` *after* the write. That is why the harness gates
+on `payload=… changed=…` and not on the exit status: the write is what QEMU can
+prove, and stage 1 is a device check. The older timer initramfs stops earlier,
+at `cannot parse ELF entry for known iptables targets`, because it has no ELF
+to splice into at all.
 
 An automatic run tries the timer profile first, so on a banner that has one a
 DirtyWrap profile is only chosen after **Settings -> Exploit settings ->

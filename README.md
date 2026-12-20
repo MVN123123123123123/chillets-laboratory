@@ -27,6 +27,11 @@ HOCON profile under `conf/`, selected at runtime from `uname -r` and the
 userspace page size. The rest of the repository is the app shell around it:
 UI, state detection, Shizuku plumbing and boot automation.
 
+| exploit | status |
+|---|---|
+| TimerRoot | matured, 90% working |
+| DirtyWarp | experimental |
+
 What it does:
 
 - runs the exploit as the shell user through Shizuku(Shizuku-next for some additional features if you want to), then keeps a `uid=0`

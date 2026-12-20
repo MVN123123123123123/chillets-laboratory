@@ -898,6 +898,34 @@ unmodified. Build a **throwaway patched copy** with `mkshim.py` (see §9),
 boot it via `mass.py --image`, and keep the factory artifacts unmodified.
 **No constant is ever derived from the shim.**
 
+### DirtyWrap in QEMU (CVE-2026-145930)
+
+The timer gates above do not exercise DirtyWrap: it needs a loaded kTLS ULP,
+and `tls.ko` is a module on every kernel here (none of the factory Images has
+`CONFIG_TLS=y`). `scripts/qemu-dirtywrap.sh` boots one Image with the module
+for its exact banner, drops to uid 2000 and runs one mode:
+
+```sh
+scripts/qemu-dirtywrap.sh --image Image --tls-ko tls.ko \
+    --conf conf/cve-2026-145930/<release>.conf --busybox busybox \
+    --binary timer --mode setup
+```
+
+Both kernel-side inputs come from the same factory package — the Image from
+the boot image, `tls.ko` from that package's `system_dlkm` EROFS image
+(`fsck.erofs --extract=DIR system_dlkm.img`) — and must match the profile's
+`tls_size`/`tls_sha256`. The harness fails on an `insmod` error rather than
+running without the primitive, so a module/image pair from different builds is
+reported as the mismatch it is.
+
+`setup` is the gate: it must print `payload=1028 changed=960`,
+`restore` must then reach `[+] restore verified`. The `listener did not come
+up` that follows is expected — that stage re-execs netd, which an initramfs
+does not have — so the write, not the exit status, is what QEMU can prove;
+stage 1 stays a device check. Keep the two negative runs too: a profile for
+another banner must be refused with no write, and `--no-tls-ko` must end as
+`tls_ulp_missing` (or `TCP_ULP: No such file`) with `changed=0`.
+
 The 16K layout needs its own QEMU pass. Gate: all green in QEMU.
 
 ---
@@ -919,7 +947,12 @@ Build: `NDK=/opt/android-sdk/ndk/29.0.14206865 scripts/build-timer.sh -o timer`
 compiles both endgames (`--without-dirtywrap` builds the timer one only) and
 links `p7a/dispatch.c` as the single `main`; it also takes the two
 `-fdebug-compilation-dir` / `-fdebug-prefix-map` flags for the exact CI
-bytes (see `AGENTS.md`). A host smoke build
+bytes (see `AGENTS.md`). The build runs `p7a/dirtywrap/test/dw_geometry_test.c`
+on the host (`cc`, no device, skipped when no host compiler exists) and fails
+if it does not pass: it covers record geometry, the PC-relative relocation
+filter, branch range encoding, the bounds-checked ELF planner, and a golden
+table pinning the hook/cave offsets the chain was verified with, so a planner
+change that would move a hook on a device is caught here. A host smoke build
 (`aarch64-linux-gnu-gcc -static -O2 -pthread p7a/timer_p7a.c -o timer`) checks
 the timer C code but is not the Android binary. The shipped binary must carry
 `TIMER_PROTOCOL=4`, `TIMER_EXPLOITS=cve-2026-98260,cve-2026-145930` (whatever
