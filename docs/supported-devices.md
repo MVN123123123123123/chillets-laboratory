@@ -324,7 +324,7 @@ Samsung profiles are per **SKU**, not per marketing name: `conf/cve-2026-98260/s
 | Galaxy S26 FE | SM-S741B | `S741BXXS3AZK1` (EUX) | — | 2026-11-05 | `conf/cve-2026-98260/samsung/samsung-s26fe-6.6.127.conf` | verified in QEMU |
 | Galaxy S25 Edge | SM-S937B | `S937BXXUBDZJB` (EUX) | — | 2026-10-05 | `conf/cve-2026-98260/samsung/samsung-s25edge-6.6.127.conf` | verified in QEMU |
 
-### Galaxy A series — 65 SKUs across five kernels
+### Galaxy A series — 66 SKUs across five kernels
 
 Every profile below was derived from the factory `boot.img` fetched from Samsung FUS for that exact CSC, then booted in QEMU through its own throwaway shim (none of these Images boots unmodified). Each row passed F7–F11 **and** the Samsung endgame (`--samsung fake`: `DEFEX creds_hash[N] cleared` followed by `child report uid=0 euid=0`), so `defex_creds_hash` is verified and not merely derived. The security-patch column is read from the boot header's `os_patch_level`; `—` means the header carries none, not that the build is unpatched.
 
@@ -393,6 +393,7 @@ Every profile below was derived from the factory `boot.img` fetched from Samsung
 | Galaxy A16 | SM-A165N | KOO | `A165NKSS9EZK1` | 2026-11 | `conf/cve-2026-98260/samsung/samsung-a165n-6.12.69.conf` | verified in QEMU |
 | Galaxy A17 | SM-A175F | EUX | `A175FXXU7DZJ3` | 2026-10 | `conf/cve-2026-98260/samsung/samsung-a175f-6.12.69.conf` | verified in QEMU |
 | Galaxy A17 | SM-A175N | KOO | `A175NKSS8DZK2` | 2026-11 | `conf/cve-2026-98260/samsung/samsung-a175n-6.12.69.conf` | verified in QEMU |
+| Galaxy A17 | SM-A175F | XSG | `A175FXXS8DZL1` | 2026-11 | `conf/cve-2026-98260/samsung/samsung-a175f-dzl1-6.12.69.conf` | verified in QEMU |
 | Galaxy A24 | SM-A245N | KOO | `A245NKSSBGZK2` | 2026-11 | `conf/cve-2026-98260/samsung/samsung-a245n-6.12.69.conf` | verified in QEMU |
 | Galaxy A57 | SM-A5760 | TGY | `A5760ZHS7BZK1` | — | `conf/cve-2026-98260/samsung/samsung-a5760-6.12.69.conf` | verified in QEMU |
 | Galaxy A57 | SM-A576B | EUX | `A576BXXS7BZK1` | — | `conf/cve-2026-98260/samsung/samsung-a576b-6.12.69.conf` | verified in QEMU |

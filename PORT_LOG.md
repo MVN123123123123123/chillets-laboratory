@@ -4213,3 +4213,32 @@ binary from `b05b189` and fail identically, so none is a regression:
 The two panics are `rb_erase` landing on an uncanonical pointer right after a
 zero-mode reaping, and `V2571A` is the wrong-Image harness pick documented
 earlier; all three also fail on either closed retry, so they are not flaky.
+
+## Galaxy A17 (SM-A175F) Binary 8 — `6.12.69-android16-6-abA175FXXS8DZL1-4k`
+
+Reported on GitHub as issue #35 (XSG, OS patch 2026-11). The shipped EUX
+profile is Binary 7 (`A175FXXU7DZJ3`), and an A-series `release_prefix` is the
+whole banner, so automatic selection correctly refused the phone.
+
+- **F2** fetched with `timerroot-port/samsung/sam_fetch_a.py` (XSG, full
+  `vendor_boot`): `Image`
+  `49a2c94cdbca07ea201a053268e10d153fdd50778afb7cdcb19c87b0cfedfe1f`,
+  `boot.img`
+  `d21f0b1f56c3e23c6490b4366079c4f90f2eb2b05895a4005f0242275922b9e4`,
+  `vendor_boot.img.lz4`
+  `d1476af889d2308f9ac93c12a0eaf65516ae2420e61e8f25d2341a79c8c1e9d5`.
+  The EUX Binary 8 `A175FXXS8DZK3` image derives to the same numbers.
+- **F3–F5** `timer_site` moved one instruction versus DZJ3:
+  `0xffffffc0801f56e4` (DZJ3 `…56dc`), `copy_process_low21 0xdcad4`. Geometry
+  and symbols are identical to DZJ3 (same 6.12.69 tree, 0x1640 task, cred
+  `0xb8`, `selinux_blob_off 0x8`).
+- **F6** `validate_conf.py` 0 errors (6/6 symbols, both call sites),
+  `tools/selftest/run.sh` passes, 190 confs.
+- **F7–F11** QEMU, uid 2000, throwaway shim `work/samsung-qemu/mkshim.py`
+  (5 patches, L1–L4), all gates first attempt: slabinfo order 1 obj `0x100`,
+  `ids a=334 f=332 n=1029`, `probe recs=4096 kept=4096`, `leak 512/512`,
+  `verify resuid=0/0/2000`.
+- **KernelSU pair** `SM-A175F-6.12.69-6-abA175FXXS8DZL1-4k` built for both
+  managers and published to the `ksu` release; symbol audits clean (214
+  imports samsung, 235 upstream), vermagic matches the banner.
+- F12/F13 stay pending: no hardware run yet.
