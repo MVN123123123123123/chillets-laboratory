@@ -35,6 +35,7 @@ public final class DiagnosticsTest {
         oncePerVersion();
         forcedRuns();
         abortReasons();
+        chainFailures();
         scrubbing();
 
         File zipDir = new File(work, "with-service");
@@ -336,6 +337,122 @@ public final class DiagnosticsTest {
         }
         //noinspection ResultOfMethodCallIgnored
         dir.delete();
+    }
+
+    /**
+     * The Samsung/KSU chain's own failures.
+     *
+     * Every one of these lines used to classify as "unknown_failure", which is
+     * the least useful answer precisely where a user needs one: a chain that
+     * claimed uid 0 and left SELinux enforcing. The gates that read the target
+     * word back are structural (the write landed and the word did not move);
+     * the gates that only check the plant landed stay racy, because six lost
+     * races say nothing about the profile.
+     */
+    private static void chainFailures() {
+        Context c = new Context();
+
+        String selinuxMiss = "[+] selinux plant attempt 6/6\n"
+                + "[!] selinux verify miss enforce=1 plant=6\n"
+                + "[!] no verified selinux plant -- parking without reap"
+                + " (zombie held)\n";
+        FailureClassifier.Verdict v =
+                RunDiagnostics.offer(c, selinuxMiss, false, "shell", "s.conf", "");
+        check("a SELinux verify miss is named", v.primary, "ksu_selinux_plant_failed");
+        check("a SELinux verify miss is structural", v.real, true);
+
+        String selinuxRaces = "[+] selinux plant attempt 6/6\n"
+                + "[!] no verified selinux plant -- parking without reap"
+                + " (zombie held)\n";
+        FailureClassifier.Verdict r =
+                FailureClassifier.classify(selinuxRaces, false);
+        check("solely exhausted SELinux plants are not structural",
+                r.certaintyName(), "racy");
+
+        String capMiss = "[!] cap verify miss ce=0x0 plant=6\n"
+                + "[!] no verified cap plant -- parking without reap"
+                + " (zombie held)\n";
+        check("a cap verify miss is named",
+                FailureClassifier.classify(capMiss, false).primary,
+                "ksu_cap_plant_failed");
+
+        String envMissing = "[-] KSU env missing\n"
+                + "[!] ksu env missing; held zombies -- parking without reap\n";
+        check("a missing KSU env is named",
+                FailureClassifier.classify(envMissing, false).primary,
+                "ksu_env_missing");
+
+        String koPatch = "[ksu] ko_patch slide=0x1\n[-] ko_patch failed\n";
+        check("a failed ko_patch is named",
+                FailureClassifier.classify(koPatch, false).primary,
+                "ksu_ko_patch_failed");
+        check("a failed ko_patch is not counted as a stage write",
+                FailureClassifier.classify(koPatch, false).real, true);
+
+        String finit = "[-] finit failed ret=-1 errno=13 (report n=-1)\nFAIL=finit\n"
+                + "KSU_CHAIN_FAIL\n";
+        FailureClassifier.Verdict f = FailureClassifier.classify(finit, false);
+        check("a failed finit is named", f.primary, "ksu_finit_failed");
+        check("a failed finit does not read as a bare chain failure",
+                f.primary, "ksu_finit_failed");
+
+        String notLive = "[-] module is not live in /proc/modules; refusing"
+                + " userspace bootstrap\nKSU_CHAIN_FAIL\n";
+        check("a module that is not live is named",
+                FailureClassifier.classify(notLive, false).primary,
+                "ksu_module_not_live");
+
+        /*
+         * A chain that returned instead of parking: nothing named the stage, so
+         * the catch-all has to be what reports it, or this is unknown_failure.
+         */
+        String chainOnly = "[ksu] module live\nKSU_CHAIN_FAIL\n";
+        FailureClassifier.Verdict g = FailureClassifier.classify(chainOnly, false);
+        check("a bare chain failure is named", g.primary, "ksu_chain_failed");
+        check("a bare chain failure is not structural", g.real, false);
+
+        /*
+         * The endgame writes that name themselves. These must beat the generic
+         * "[-] stage " signature, since the whole point is knowing which write
+         * was lost.
+         */
+        String[][] named = {
+                {"[-] stage fake_cred failed\nfake cred write failed\n",
+                        "cred_swap_failed"},
+                {"[-] stage defex_hash failed\n defex hash clear failed\n",
+                        "defex_hash_clear_failed"},
+                {"[-] stage fake_uid failed\nfake uid fix failed\n",
+                        "fake_uid_repair_failed"},
+                {"[-] stage fake_euid failed\nfake euid fix failed\n",
+                        "fake_euid_repair_failed"},
+                {"[-] stage panic_on_warn failed\npanic_on_warn write failed\n",
+                        "panic_on_warn_write_failed"},
+                {"[-] stage selinux failed\nselinux write failed\n",
+                        "selinux_write_failed"},
+        };
+        for (String[] row : named) {
+            check("named endgame write: " + row[1],
+                    FailureClassifier.classify(row[0], false).primary, row[1]);
+        }
+
+        /*
+         * The two parks that mean the run SUCCEEDED must stay unrecognised: the
+         * fake-cred page is held on purpose after the cred swap, and a root
+         * shell that finished parks the same way. Naming them would let a log
+         * that ends in one of them look like a failure.
+         */
+        String[] successes = {
+                "[+] cred writes landed, waking child\n"
+                        + "[!] fake cred page held; reboot to clean -- parking"
+                        + " without reap (zombie held)\n",
+                "[+] root shell ready\n[!] root shell finished; failed-plant"
+                        + " zombies are held -- parking without reap\n",
+        };
+        for (String text : successes) {
+            check("a successful park stays unrecognised",
+                    FailureClassifier.classify(text, false).primary,
+                    "unknown_failure");
+        }
     }
 
     private static void check(String what, Object got, Object want) {

@@ -1162,6 +1162,15 @@ Grep the log; each line maps to one cause.
 | `child died before it could report` + `child exit status=0` | the child was killed inside the credential endgame without a signal exit. On BBK/vivo builds this is a vendor root guard (secureguard family) reacting to a `setuid`-style transition; the current binary avoids it by planting `euid`, so seeing it means the binary is old or the euid plant missed and the fallback ran | use a binary with the two-word endgame; if it persists, the guard is triggered by something else — collect the bundle |
 | `KSU_STALE` | module uapi ≠ manager uapi | reboot, matching manager |
 | `KSU_MISSING` | no manager / `ksu_kmi` wrong | fix `ksu_kmi` |
+| `[!] selinux verify miss enforce=1 plant=n` (then `[!] no verified selinux plant`) | the plant landed but `/sys/fs/selinux/enforce` still reads 1 after all six tries, so the profile's `selinux_state` target is wrong for this image. The classifier calls this `ksu_selinux_plant_failed`, structural | re-derive `selinux_state`; do not retry, no retry can fix a wrong target |
+| `[!] no verified selinux plant` **without** any verify miss above it | every plant lost its free race, so nothing was proved about the target. Classified `ksu_selinux_plant_exhausted`, racy | expected noise; if all six fail on a real device, check spray/settle before touching the conf |
+| `[!] cap verify miss ce=… plant=n` / `no verified cap plant` | same split for `CapEff`: a verify miss means the `cred_cap_off` write did not land (`ksu_cap_plant_failed`) | re-derive `cred_cap_off`; without a verify miss it is the same retry noise as above |
+| `no verified sigchk plant` / `no verified blacklist plant` / `no loader uid/gid plant` | those gates only check that the plant landed, so the park means six plants in a row lost the race (all racy) | check spray/settle; the conf offsets are still unproven, not disproven |
+| `[-] KSU env missing` | `CVE_KSU_*` variables absent, so the chain cannot patch the module | the app stages `ksud`/the patched module and exports them; a manual run must set them |
+| `[-] ko_patch failed` | the module patcher refused the image (wrong slide or release) | confirm the slide from the probe run and that `ksu_kmi` matches the module's uapi |
+| `[-] finit failed ret=…` + `FAIL=finit` | the module's init hook returned an error | the module was built for another banner; re-extract it for this release |
+| `module is not live in /proc/modules` | `finit` "succeeded" but `/proc/modules` has no `kernelsu` entry | reboot before retrying; a stale module from an earlier run blocks it |
+| `KSU_CHAIN_FAIL` with no other failure line | the chain returned rather than parking, so no stage named itself. Classified `ksu_chain_failed` | collect the bundle; the missing park line means the run did not hold zombies |
 | `conf release prefix mismatch` | banner ≠ profile | correct port or new conf — never bypass |
 | `[force] conf release mismatch: … - running anyway` | `--force` was on, so the profile's release does not match this kernel and the run continued deliberately. Not a defect in the profile file; the gate did its job and was skipped | turn `--force` off (Settings → Kernel profile) to see the refusal again; a plain `conf release mismatch` with no `[force]` prefix is the real thing |
 | `uid plant n left child uid=…; retrying` / `euid plant n left child euid=…; retrying` | reaped but the stale erase missed the payload (free landed late) | expected; fresh-pool retry handles it — check spray/timing if all 6 fail |
@@ -1269,6 +1278,20 @@ of record.
     prompt that offers the log bundle. A new failure mode gets a signature
     too, with the certainty its cause implies: a wrong constant is
     `DETERMINISTIC`, a failed write is `STRONG`, and a lost race is `RACY`.
+
+    This applies to `park_forever()` as well as `logf()`. The park prints
+    `[!] <why> -- parking without reap`, so every reason string is a needle;
+    a park reason with no signature is the one failure shape that ends a run
+    with no diagnosis at all. The SELinux and KSU-chain gates are the ones
+    that matter here, because a chain that claimed root and left SELinux
+    enforcing is the failure users report. Distinguish the two kinds by what
+    the gate checked, not by which park fired: `selinux`/`cap` read the target
+    word back from `/proc`, so a `[!] selinux verify miss` (write landed, word
+    unchanged) is `DETERMINISTIC`, while the same park with no verify line is
+    six lost races and stays `RACY`. Use the `require` field for that split.
+    The parks that mean the run *succeeded* (`fake cred page held`,
+    `root shell finished`) must stay unnamed: a needle there makes a healthy
+    log read as a failure.
 15. **`--force` logs the profile gates and keeps going; it never makes a bad
     profile work.** Use it to try a build on an unported kernel or to exercise
     the failure path with a deliberately wrong profile. It relaxes the

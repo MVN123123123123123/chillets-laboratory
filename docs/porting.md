@@ -1123,7 +1123,14 @@ BTF (`0x48` on 6.6/6.12, `0x40` on 6.1). The KSU env entry points are
     diagnosis of that failure into `unknown_failure`, and the run no longer
     arms the log-bundle prompt on its own. A new failure mode adds a signature
     too, with the certainty its cause implies: a wrong constant is
-    `DETERMINISTIC`, a failed write `STRONG`, a lost race `RACY`.
+    `DETERMINISTIC`, a failed write `STRONG`, a lost race `RACY`. A
+    `park_forever()` reason is a needle like any other line (the park prints
+    `[!] <why> -- parking without reap`), and an unnamed one ends a run with no
+    diagnosis at all; the SELinux and cap gates split on evidence rather than
+    on the park — a verify miss means the write landed and the target is wrong
+    (`DETERMINISTIC`), the same park with no verify line is six lost races
+    (`RACY`). The two parks that mean success (`fake cred page held`,
+    `root shell finished`) must stay unnamed.
 16. **Use `--force` to see a run past the profile gates, never to make one
     pass.** With it on, a release or page-size mismatch, a Samsung profile's
     missing `defex_creds_hash` or wrong manager are logged as `[force] ...`

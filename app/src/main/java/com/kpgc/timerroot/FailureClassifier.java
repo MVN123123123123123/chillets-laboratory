@@ -159,8 +159,69 @@ final class FailureClassifier {
             new Sig("profile_override_dropped", STRONG, null,
                     "profile override ", "ignored: "),
 
+            // ---- structural: the chain verified a write and it did not take.
+            /*
+             * These two gates are the only ones that read the target word back
+             * (/sys/fs/selinux/enforce, the child's CapEff) after a successful
+             * plant, so they can tell the two kinds of loss apart:
+             *
+             *   "[!] selinux verify miss" -> the payload landed, the word did
+             *   not change. The profile's target is wrong for this kernel, so
+             *   no retry will fix it: structural.
+             *
+             *   the park with no verify line -> all six plants lost their race,
+             *   which says nothing about the profile: racy, below.
+             *
+             * The `require` is what makes that distinction; without it the park
+             * alone would be called structural and the prompt would fire on a
+             * phone that simply had six slow frees.
+             */
+            new Sig("ksu_selinux_plant_failed", DETERMINISTIC,
+                    "[!] selinux verify miss",
+                    "no verified selinux plant"),
+            new Sig("ksu_cap_plant_failed", DETERMINISTIC,
+                    "[!] cap verify miss",
+                    "no verified cap plant"),
+            /*
+             * The chain's own setup steps. Each prints a specific "[-] ..." line
+             * before it parks, so name the step rather than letting the generic
+             * "[-] stage " signature report a write that never happened.
+             */
+            new Sig("ksu_env_missing", DETERMINISTIC, null,
+                    "[-] KSU env missing"),
+            new Sig("ksu_ko_patch_failed", DETERMINISTIC, null,
+                    "[-] ko_patch failed"),
+            new Sig("ksu_finit_failed", DETERMINISTIC, null,
+                    "[-] finit failed ret="),
+            new Sig("ksu_module_not_live", DETERMINISTIC, null,
+                    "module is not live in /proc/modules"),
+
             // ---- strong: one write or stage failed. Believe it once a second
             //      boot or a second device says the same thing.
+            /*
+             * The cred/SELinux endgame names the word it failed to write. These
+             * sit before the generic "[-] stage " entry so the diagnosis says
+             * which write was lost instead of just "stage_write_failed": on a
+             * failed root the useful question is whether the cred swap, the
+             * SELinux disarm or the post-erase uid repair is what gave up.
+             */
+            new Sig("cred_swap_failed", STRONG, null,
+                    "fake cred write failed"),
+            new Sig("defex_hash_clear_failed", STRONG, null,
+                    "defex hash clear failed"),
+            new Sig("fake_uid_repair_failed", STRONG, null,
+                    "fake uid fix failed"),
+            new Sig("fake_euid_repair_failed", STRONG, null,
+                    "fake euid fix failed"),
+            new Sig("panic_on_warn_write_failed", STRONG, null,
+                    "panic_on_warn write failed"),
+            /*
+             * Named before the generic stage signature: the binary prints both
+             * "[-] stage selinux failed" and "selinux write failed", and the
+             * second one says which write it was.
+             */
+            new Sig("selinux_write_failed", STRONG, null,
+                    "selinux write failed"),
             /*
              * Only the failure forms: the exploit also prints "[+] stage <what>
              * target=..." on every successful write, so a needle of "] stage "
@@ -169,8 +230,6 @@ final class FailureClassifier {
              */
             new Sig("stage_write_failed", STRONG, null,
                     "[-] stage "),
-            new Sig("selinux_write_failed", STRONG, null,
-                    "selinux write failed"),
             new Sig("kaslr_missing", STRONG, null,
                     "no KASLR slide"),
             new Sig("child_task_missing", STRONG, null,
@@ -220,10 +279,40 @@ final class FailureClassifier {
                     "Shizuku did not start",
                     "could not bind the Shizuku user service",
                     "Shizuku permission is not granted"),
+            /*
+             * Catch-all for a chain that returned instead of parking: the run
+             * holds no zombies, so the specific "no verified ..." park lines
+             * above are never reached and nothing named the stage. It sorts
+             * last in the band so any specific gate still wins.
+             */
+            new Sig("ksu_chain_failed", STRONG, null, "KSU_CHAIN_FAIL"),
 
             // ---- racy: the exploit itself retries these.
             new Sig("plant_exhausted", RACY, null,
                     "no successful plant", "no euid plant"),
+            /*
+             * The SELinux/cap gates only reach their park after six plants that
+             * each landed. Without a verify-miss line nothing showed the profile
+             * wrong, so this is the retry budget running out - a race - and it
+             * is named here rather than under the structural gates so the racy
+             * band keeps its meaning.
+             */
+            new Sig("ksu_selinux_plant_exhausted", RACY, null,
+                    "no verified selinux plant"),
+            new Sig("ksu_cap_plant_exhausted", RACY, null,
+                    "no verified cap plant"),
+            /*
+             * The remaining chain gates only check that the plant itself
+             * landed (no read-back of the target word), so their park means
+             * six plants in a row lost their race. Named for the same reason
+             * as the two above: an unnamed park reads as unknown_failure.
+             */
+            new Sig("ksu_sigchk_plant_exhausted", RACY, null,
+                    "no verified sigchk plant"),
+            new Sig("ksu_blacklist_plant_exhausted", RACY, null,
+                    "no verified blacklist plant"),
+            new Sig("ksu_loader_plant_exhausted", RACY, null,
+                    "no loader uid/gid plant"),
             new Sig("plant_no_zombie", RACY, null,
                     "no zombie; holding child"),
             new Sig("plant_exec_succeeded", RACY, null,
