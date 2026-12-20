@@ -1355,14 +1355,16 @@ public class AutoRootService extends Service {
             userService = holder[0];
             try {
                 // The user service runs as shell and cannot read the app's
-                // device-protected preferences, so both the mode and the
-                // pinned profile are passed explicitly. The pin matters most
-                // here: at boot, a "-maybe-dirty" kernel has nothing else to
-                // identify it by.
+                // device-protected preferences, so the mode, the pinned
+                // profile and the exploit choice are passed explicitly. The
+                // pin matters most here: at boot, a "-maybe-dirty" kernel has
+                // nothing else to identify it by.
                 userService.setSamsungMode(AutoRoot.isSamsungMode(this));
                 userService.setProfileOverride(AutoRoot.profileOverride(this));
+                userService.setExploitChoice(AutoRoot.exploitChoice(this));
             } catch (Throwable t) {
-                log("setSamsungMode/setProfileOverride failed: " + t);
+                log("setSamsungMode/setProfileOverride/setExploitChoice"
+                        + " failed: " + t);
             }
             return holder[0];
         } catch (Throwable t) {

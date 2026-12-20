@@ -145,4 +145,12 @@ interface IUserService {
      * compares the hash with the manifest to skip a download it already has.
      */
     String ksudInfo() = 34;
+    /**
+     * Restricts automatic selection to one exploit's conf directory, by CVE id
+     * ("cve-2026-98260" for the timer, "cve-2026-145930" for DirtyWrap), or
+     * null/empty for the service's own preference order. Passed over the
+     * binder because the service runs as the shell user and cannot read the
+     * app's preferences. A pinned profile still wins over the choice.
+     */
+    void setExploitChoice(String id) = 35;
 }

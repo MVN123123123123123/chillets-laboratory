@@ -80,7 +80,7 @@ Permission is requested once per press, and the result is handled: granting it
 binds the service immediately instead of waiting for the next launch.
 
 ## 3. Install the exploit binary
-Install it from the app after Shizuku is connected, under **Settings -> Exploit**:
+Install it from the app after Shizuku is connected, under **Settings -> Exploit settings**:
 
 - **Download exploit** fetches the prebuilt `timer` from the release asset,
   downloads it over HTTP, extracts the per-kernel profiles from the APK, and
@@ -88,6 +88,9 @@ Install it from the app after Shizuku is connected, under **Settings -> Exploit*
 - **Prepare binary** installs the copy bundled inside the APK
   (`app/src/main/assets/timer`). It only works when the APK was built with a
   binary in place; it is the path for local builds.
+- **Change exploit** picks which of the two endgames a run uses, and also
+  installs a binary from a file or URL. See *Exploit binary and profiles*
+  below.
 
 Both actions:
 
@@ -128,7 +131,7 @@ the reminder hides it for that exact asset.
 
 **Beta builds only** (`beta-test` channel): the app re-downloads the rolling
 `beta/timer` asset and force-installs it once per app process start, and again
-before each auto-root boot run. This exists because a stale protocol-3 binary
+before each auto-root boot run. This exists because a stale protocol-4 binary
 can otherwise survive an APK update indefinitely. The refresh is silent and
 best effort: a failed download leaves the current binary in place and is
 recorded in the app log and the device debug log. A refresh whose downloaded
@@ -166,6 +169,22 @@ runtime:
   `conf/cve-2026-98260/samsung/` and are only scanned in Samsung mode. The
   prefix is matched at `-` boundaries.
 
+`conf/` has one directory per exploit, and every conf names its exploit in an
+`exploit = "…"` key:
+
+- `conf/cve-2026-98260/` — the POSIX-timer UAF (the profile set above).
+- `conf/cve-2026-145930/` — DirtyWrap, the kTLS page-cache write. It needs a
+  kernel with `CONFIG_TLS` and the matching `tls.ko` on the device.
+
+The merged binary carries both. Automatic selection tries the timer profiles
+first and falls back to DirtyWrap for a kernel with no timer profile, so a
+banner that has both always runs the timer. **Settings -> Exploit settings ->
+Change exploit** names one exploit explicitly and narrows automatic selection
+to its directory; **Choose automatically** restores the default order. The
+choice is a preference, not a pin: a pinned profile under **Kernel profile**
+still names its own file and wins. Picking an exploit clears a pin that
+belongs to the other one, so the pick is not silently ignored.
+
 `UserService` extracts the confs, chooses the first match, and runs:
 
 ```
@@ -179,10 +198,10 @@ is useful for probing a profile from `adb shell`:
 timer --conf conf/6.1.162-android14-11-g9dd05ae3a1de-ab16261587.conf target
 ```
 
-The app also passes `--protocol 3`, the app/binary interface version:
+The app also passes `--protocol 4`, the app/binary interface version:
 
 - An old app that starts the new binary without `--conf`/`--protocol` gets a
-  refusal: `OLD_APP_DETECTED app_protocol=0 required=3`. Update the app and
+  refusal: `OLD_APP_DETECTED app_protocol=0 required=4`. Update the app and
   install the exploit again.
 - An old binary left in `/data/local/tmp` from before the conf rewrite is
   detected by scanning for the literal `TIMER_PROTOCOL=2` marker, without
@@ -288,6 +307,12 @@ auto-root/restart decisions. **Copy** puts the buffer on the clipboard;
 - **Download exploit** — fetch the latest release binary and install it with
   the confs. A byte-identical download is left in place instead of replacing
   the installed copy.
+- **Change exploit** — one merged binary carries both endgames. Choose
+  **timer** (`cve-2026-98260`) or **DirtyWrap** (`cve-2026-145930`) to narrow
+  automatic profile selection to that exploit, or **automatic** to restore the
+  default (timer first, DirtyWrap as fallback). A pinned profile still decides
+  the endgame; picking an exploit clears a pin that belongs to the other one.
+  The same dialog installs a binary from a file or URL.
 - **Binary backups** — the ten newest distinct replaced binaries, with their
   time, size and SHA-256. **Restore** switches back to one of them and saves
   the current binary first.
@@ -538,7 +563,7 @@ the `TIMER_SAMSUNG=1` marker instead of passing `--samsung` to an old build.
 | **Prepare binary** does nothing useful | APK has no bundled `assets/timer` | Use **Download exploit**, or build the binary and rebuild the app |
 | A new binary broke the exploit | The update changed behaviour or targets the wrong build | **Settings -> Binary backups**, then **Restore** a copy that worked |
 | `rejected: ... not built for this kernel` | Installed binary or profile does not match | Install the correct binary/profile again; do not bypass the target check |
-| `OLD_APP_DETECTED app_protocol=0 required=3` | App is older than the binary | Update the app and install the exploit again |
+| `OLD_APP_DETECTED app_protocol=0 required=4` | App is older than the binary | Update the app and install the exploit again |
 | `installed timer is too old for this app` | Old binary survived an app update | Press **Download exploit** (or **Prepare**) again |
 | **Root failed** | The exploit lost its race or parked | Reboot and retry once after the device settles |
 | **KernelSU failed** | Late-load race, trigger missed, or SELinux stage missed | Reboot before retrying; check the `[ksu]` lines in the Log tab |

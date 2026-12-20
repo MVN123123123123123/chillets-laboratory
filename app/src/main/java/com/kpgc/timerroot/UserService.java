@@ -153,9 +153,9 @@ public class UserService extends IUserService.Stub {
      * App &lt;-&gt; timer interface version. Must match APP_PROTOCOL in
      * p7a/timer_p7a.c. The binary refuses to run when this is missing, which
      * is how an old APK that downloads the new timer finds out it has to
-     * update.
+     * update. Visible to the app so a dialog can name the required version.
      */
-    private static final int APP_PROTOCOL = 3;
+    static final int APP_PROTOCOL = 4;
     private static final int MAX_OUTPUT = 20000;
 
     /** Set by the app through {@link #setSamsungMode(boolean)}. */
@@ -170,6 +170,12 @@ public class UserService extends IUserService.Stub {
      */
     private static volatile String profileOverride;
     /**
+     * Exploit the user picked in the app ("cve-2026-98260" or
+     * "cve-2026-145930"), or null to let the service follow
+     * {@link #EXPLOIT_PREFERENCE}. A pin still wins: it names one exact file.
+     */
+    private static volatile String exploitChoice;
+    /**
      * The override note produced by the last successful selection, written
      * into the debug log by captureDebugLog() after it truncates the file.
      */
@@ -180,7 +186,7 @@ public class UserService extends IUserService.Stub {
     /** The parked Samsung `fake` process; never destroyed after success. */
     private Process samsungProcess;
     private final BlockingQueue<String> rootLines = new LinkedBlockingQueue<>();
-    /** Cached protocol probe result: -1 unknown, 0 legacy binary, 3 current. */
+    /** Cached protocol probe result: -1 unknown, 0 legacy, else APP_PROTOCOL. */
     private volatile int binaryProtocol = -1;
     /** Cached Samsung-marker probe result. */
     private volatile int binarySamsung = -1;
@@ -291,6 +297,35 @@ public class UserService extends IUserService.Stub {
         }
         profileOverride = clean;
         Log.i(TAG, "profile override=" + clean);
+    }
+
+    /**
+     * Records the exploit the user chose in the app, or clears the choice when
+     * {@code id} is null/empty. Only a published {@code cve-*} directory name
+     * is accepted: the value selects a directory to scan, so a stale or
+     * hostile caller must not be able to name one that does not exist.
+     */
+    @Override
+    public void setExploitChoice(String id) {
+        if (id == null || id.trim().isEmpty()) {
+            exploitChoice = null;
+            Log.i(TAG, "exploit choice cleared");
+            return;
+        }
+        String clean = id.trim();
+        boolean known = false;
+        for (File dir : listExploitDirs()) {
+            if (dir.getName().equals(clean)) {
+                known = true;
+                break;
+            }
+        }
+        if (!known) {
+            Log.w(TAG, "refusing exploit choice " + clean + ": no such conf directory");
+            return;
+        }
+        exploitChoice = clean;
+        Log.i(TAG, "exploit choice=" + clean);
     }
 
     /** Why {@code name} is not a usable conf path, or null when it is. */
@@ -1137,7 +1172,7 @@ public class UserService extends IUserService.Stub {
      *
      * A binary without the marker predates the multi-exploit layout, so the
      * only endgame it can carry is the timer one. Treating that as the answer
-     * instead of "nothing" keeps an already-installed protocol-3 timer working
+     * instead of "nothing" keeps an already-installed protocol-4 timer working
      * with its own profiles, while still refusing it a DirtyWrap conf.
      */
     private boolean binaryHasExploit(String exploit) {
@@ -1340,6 +1375,15 @@ public class UserService extends IUserService.Stub {
              * turn a working build into a broken run.
              */
             if (!binaryHasExploit(exploit.getName())) {
+                continue;
+            }
+            /*
+             * An explicit choice in Settings narrows the scan to that one
+             * exploit. It is checked after the binary probe so a choice can
+             * never resurrect a profile the installed binary cannot run, and a
+             * pinned profile is resolved before this point and so still wins.
+             */
+            if (!ProfileRules.exploitAllowed(exploitChoice, exploit.getName())) {
                 continue;
             }
             for (String[] entry : dirs) {
@@ -1663,13 +1707,23 @@ public class UserService extends IUserService.Stub {
         }
         String conf = confArg(samsung);
         if (conf == null) {
-            String message = samsung
-                    ? "no Samsung kernel conf matched uname -r = "
-                            + kernelRelease() + " (pick one under Settings ->"
-                            + " Kernel profile, or switch Samsung mode off)"
-                    : "no kernel conf matched uname -r = "
-                            + kernelRelease()
-                            + " (install the app or press Prepare again)";
+            String chosen = exploitChoice;
+            String message;
+            if (!TextUtils.isEmpty(chosen)) {
+                message = "no " + chosen + " kernel conf matched uname -r = "
+                        + kernelRelease()
+                        + " (pick another exploit under Settings -> Exploit"
+                        + " settings, choose a profile under Kernel profile,"
+                        + " or use automatic selection)";
+            } else if (samsung) {
+                message = "no Samsung kernel conf matched uname -r = "
+                        + kernelRelease() + " (pick one under Settings ->"
+                        + " Kernel profile, or switch Samsung mode off)";
+            } else {
+                message = "no kernel conf matched uname -r = "
+                        + kernelRelease()
+                        + " (install the app or press Prepare again)";
+            }
             return new ConfCheck(null, message, samsung);
         }
         /*
@@ -1736,6 +1790,14 @@ public class UserService extends IUserService.Stub {
             conf = check.args;
         } else if (check.error != null) {
             conf = "unresolved (" + check.error + ")";
+        }
+        /*
+         * The choice is what narrowed the scan; without it a log showing a
+         * DirtyWrap profile (or none) does not say whether that was automatic
+         * or asked for.
+         */
+        if (exploitChoice != null) {
+            conf = conf + " [chosen exploit=" + exploitChoice + "]";
         }
         DeviceProbe.reset();
         DeviceProbe.append(DeviceProbe.render(DeviceProbe.capture(this, conf)));

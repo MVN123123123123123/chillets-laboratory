@@ -376,6 +376,19 @@ final class ProfileRules {
         return want == pageSize;
     }
 
+    /**
+     * True when the user's exploit choice allows {@code exploit}'s conf
+     * directory to be scanned. A blank choice allows every exploit and leaves
+     * the service's own preference order in charge.
+     *
+     * The choice narrows automatic selection only; a pinned profile still wins,
+     * and the installed binary's exploit list is checked separately, so a
+     * choice can never select a profile the binary cannot run.
+     */
+    static boolean exploitAllowed(String choice, String exploit) {
+        return isBlank(choice) || choice.equals(exploit);
+    }
+
     /** This conf does not match the running kernel; automatic skips it. */
     static final int RANK_NONE = -1;
     /** This conf matches but loses to one in a preferred directory. */

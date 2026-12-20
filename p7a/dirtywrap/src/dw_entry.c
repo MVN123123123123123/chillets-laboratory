@@ -29,7 +29,7 @@
 #include <sys/wait.h>
 #include "exploits.h"
 
-#define APP_PROTOCOL 3
+#define APP_PROTOCOL 4
 #define MAX_CONF 16384
 
 /* Upstream CLI (its main is renamed at compile time). */
@@ -41,7 +41,7 @@ extern const char *g_ksu_kmi_override;
 /* Literals the app byte-scans. "target=lynx" is shared with the timer on
  * purpose: it means "this binary is a conf-driven endgame", not "timer". */
 static const char kTargetMarker[] = "target=lynx";
-static const char kProtocolMarker[] = "TIMER_PROTOCOL=" "3";
+static const char kProtocolMarker[] = "TIMER_PROTOCOL=" "4";
 static const char kExploitList[] = TIMER_EXPLOITS_MARKER;
 
 struct dw_conf {

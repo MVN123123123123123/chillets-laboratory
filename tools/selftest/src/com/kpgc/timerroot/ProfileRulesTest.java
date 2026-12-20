@@ -289,6 +289,34 @@ public final class ProfileRulesTest {
             check("an imported profile is never automatic even alone",
                     winner(tmp, "9.9.9-nothing-else", 4096, false,
                             "V2436A", "17", 37) == null);
+
+            /*
+             * A second exploit directory with a profile for the same kernel.
+             * A choice narrows the scan to it; without a choice both remain
+             * candidates and the service's preference order decides.
+             */
+            Path dirtywrap = Files.createDirectories(
+                    tmp.resolve(ProfileRules.EXPLOIT_DIRTYWRAP));
+            write(dirtywrap.resolve("f-dw.conf"),
+                    "exploit = \"" + ProfileRules.EXPLOIT_DIRTYWRAP + "\"\n"
+                    + "release = \"6.1.162-android14-11\"\n"
+                    + "page_size = 4096\n"
+                    + "tls_module = \"tls\"\n");
+            check("choosing the timer keeps the timer profile",
+                    winner(tmp, "6.1.162-android14-11", 4096, false,
+                            "V2436A", "17", 37,
+                            ProfileRules.EXPLOIT_TIMER)
+                            .equals("cve-2026-98260/a-generic.conf"));
+            check("choosing DirtyWrap skips every timer profile",
+                    winner(tmp, "6.1.162-android14-11", 4096, false,
+                            "V2436A", "17", 37,
+                            ProfileRules.EXPLOIT_DIRTYWRAP)
+                            .equals(ProfileRules.EXPLOIT_DIRTYWRAP
+                                    + "/f-dw.conf"));
+            check("a DirtyWrap choice finds nothing when no DirtyWrap profile matches",
+                    winner(tmp, "9.9.9-nothing-else", 4096, false,
+                            "V2436A", "17", 37,
+                            ProfileRules.EXPLOIT_DIRTYWRAP) == null);
             confs.addAll(List.of("a-generic.conf", "b-dirty.conf",
                     "c-samsung-pinned.conf", "d-samsung-fallback.conf"));
             check("the ranking fixture is complete", confs.size() == 4);
@@ -306,9 +334,25 @@ public final class ProfileRulesTest {
     private static String winner(Path root, String release, long pageSize,
                                  boolean samsung, String model, String android,
                                  int sdk) throws Exception {
+        return winner(root, release, pageSize, samsung, model, android, sdk,
+                null);
+    }
+
+    /**
+     * The same choice, restricted to one exploit when {@code choice} names it.
+     * This is the rule the Settings exploit picker applies: it narrows the
+     * scan, it never widens what the binary can run.
+     */
+    private static String winner(Path root, String release, long pageSize,
+                                 boolean samsung, String model, String android,
+                                 int sdk, String choice) throws Exception {
         String best = null;
         int bestRank = Integer.MAX_VALUE;
         for (Path exploit : exploitDirs(root)) {
+            if (!ProfileRules.exploitAllowed(choice,
+                    exploit.getFileName().toString())) {
+                continue;
+            }
             String[] dirs = samsung
                     ? new String[]{"samsung"}
                     : new String[]{"", "dirty"};
@@ -532,6 +576,20 @@ public final class ProfileRulesTest {
      * single key list would reject every profile of the other exploit.
      */
     private static void exploits() {
+        check("no choice allows every exploit",
+                ProfileRules.exploitAllowed(null, ProfileRules.EXPLOIT_TIMER)
+                        && ProfileRules.exploitAllowed("",
+                                ProfileRules.EXPLOIT_DIRTYWRAP));
+        check("a choice allows only its own exploit",
+                ProfileRules.exploitAllowed(ProfileRules.EXPLOIT_DIRTYWRAP,
+                        ProfileRules.EXPLOIT_DIRTYWRAP)
+                        && !ProfileRules.exploitAllowed(
+                                ProfileRules.EXPLOIT_DIRTYWRAP,
+                                ProfileRules.EXPLOIT_TIMER));
+        check("a timer choice excludes DirtyWrap",
+                !ProfileRules.exploitAllowed(ProfileRules.EXPLOIT_TIMER,
+                        ProfileRules.EXPLOIT_DIRTYWRAP));
+
         Map<String, String> dw = new HashMap<>();
         dw.put("exploit", ProfileRules.EXPLOIT_DIRTYWRAP);
         dw.put("release", "6.6.118-android15-8-abc-4k");

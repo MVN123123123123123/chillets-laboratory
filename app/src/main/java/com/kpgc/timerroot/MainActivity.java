@@ -85,7 +85,7 @@ public class MainActivity extends Activity {
     /**
      * Beta builds only (the beta workflow flips this to true): re-download and
      * force-install the rolling beta timer on every run. The shell service
-     * keeps any installed protocol-3 binary, so an APK update alone cannot
+     * keeps any installed protocol-4 binary, so an APK update alone cannot
      * replace a binary that predates an exploit fix. Leave the source value
      * false so main/stable builds never silently switch channels.
      */
@@ -171,6 +171,8 @@ public class MainActivity extends Activity {
     /** Failed-run count and last diagnosis, shown above the export button. */
     private TextView logRunStatus;
     private TextView profileSelection;
+    /** Settings exploit card: which endgame the current choice selects. */
+    private TextView exploitSelection;
     private volatile KernelProfiles.Catalog profileCatalog;
     /** Open picker overlay; GONE unless the profile picker is on screen. */
     private FrameLayout pickerHost;
@@ -699,14 +701,18 @@ public class MainActivity extends Activity {
 
         addSection(body, "Exploit binary");
         LinearLayout exploit = paddedCard();
-        exploit.addView(bodyText("The binary is built for this kernel. Prepare "
-                + "installs the copy bundled in the APK (replacing any newer "
-                + "download); Download fetches the latest build from GitHub. "
-                + "Change exploit installs a timer binary you pick or download "
-                + "from a URL, for an exploit newer than the app ships. "
+        exploit.addView(bodyText("The binary is built for this kernel and "
+                + "carries both endgames: the POSIX-timer UAF and DirtyWrap. "
+                + "Prepare installs the copy bundled in the APK (replacing any "
+                + "newer download); Download fetches the latest build from "
+                + "GitHub. Change exploit picks which endgame a run uses, or "
+                + "installs a binary you pick or download from a URL. "
                 + "Auto-root keeps the installed binary and only refreshes the "
                 + "profiles. The last 10 distinct binaries are kept on the "
                 + "device, so a bad update can be rolled back here."));
+        exploit.addView(spacer(12));
+        exploitSelection = bodyText("");
+        exploit.addView(exploitSelection);
         exploit.addView(spacer(14));
         exploit.addView(buttonRow(
                 compactButton("Prepare binary", v -> prepare()),
@@ -727,6 +733,7 @@ public class MainActivity extends Activity {
         body.addView(backups);
         body.addView(spacer(10));
         body.addView(compactButton("Refresh backups", v -> loadBackups()));
+        renderExploitSelection();
     }
 
     private void buildProfileSettings(LinearLayout body) {
@@ -2735,13 +2742,34 @@ public class MainActivity extends Activity {
      * download both go through the same installFd() path as the GitHub
      * download, so the current binary is backed up first and the target
      * probe still runs afterwards.
+     *
+     * The same dialog picks which of the two endgames the merged binary runs.
+     * The choice is a preference, not a pin: it narrows automatic profile
+     * selection to one conf directory, while a pinned profile still names its
+     * own file (and with it its exploit).
      */
     private void showChangeExploit() {
+        final String choice = AutoRoot.exploitChoice(this);
+        String[] items = {
+                selectMark(ProfileRules.EXPLOIT_TIMER, choice)
+                        + "Use the timer exploit (" + ProfileRules.EXPLOIT_TIMER + ")",
+                selectMark(ProfileRules.EXPLOIT_DIRTYWRAP, choice)
+                        + "Use DirtyWrap (" + ProfileRules.EXPLOIT_DIRTYWRAP + ")",
+                selectMark(null, choice) + "Choose automatically",
+                "Install a binary from a file...",
+                "Install a binary from a URL..."
+        };
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Change exploit")
-                .setItems(new String[]{"Pick a timer binary...",
-                        "Download from a URL..."}, (d, which) -> {
+                .setMessage(changeExploitSummary(choice))
+                .setItems(items, (d, which) -> {
                     if (which == 0) {
+                        chooseExploit(ProfileRules.EXPLOIT_TIMER);
+                    } else if (which == 1) {
+                        chooseExploit(ProfileRules.EXPLOIT_DIRTYWRAP);
+                    } else if (which == 2) {
+                        chooseExploit(null);
+                    } else if (which == 3) {
                         pickExploitFile();
                     } else {
                         promptExploitUrl();
@@ -2749,6 +2777,143 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    /** The bullet in front of the choice the app is already on. */
+    private static String selectMark(String id, String current) {
+        boolean on = id == null ? current == null : id.equals(current);
+        return on ? "\u2713  " : "     ";
+    }
+
+    /** The explanatory text above the Change exploit choices. */
+    private String changeExploitSummary(String choice) {
+        String current;
+        if (choice == null) {
+            current = "Automatic: the merged binary runs the timer endgame"
+                    + " first and DirtyWrap for kernels with no timer profile.";
+        } else if (ProfileRules.EXPLOIT_DIRTYWRAP.equals(choice)) {
+            current = "Selected: DirtyWrap. It needs CONFIG_TLS on the kernel"
+                    + " and the matching tls.ko on the device; a kernel with"
+                    + " no DirtyWrap profile cannot run it.";
+        } else {
+            current = "Selected: timer. The original kernel profile set.";
+        }
+        String pinned = AutoRoot.profileOverride(this);
+        if (pinned != null) {
+            current += "\n\nA profile is pinned (" + pinned + "), and it decides"
+                    + " the endgame on its own. Choosing an exploit clears a pin"
+                    + " that belongs to the other one.";
+        }
+        return current
+                + "\n\nInstall entries replace /data/local/tmp/timer; the"
+                + " previous copy stays under Binary backups.";
+    }
+
+    /**
+     * Stores the exploit choice and makes the next run follow it. The catalog
+     * is loaded first: a pin that names a profile of the other exploit must be
+     * cleared, or it would silently win and the pick would look like it did
+     * nothing.
+     */
+    private void chooseExploit(final String id) {
+        loadProfileCatalog(() -> {
+            String pinned = AutoRoot.profileOverride(this);
+            if (pinned != null) {
+                KernelProfiles.Catalog catalog = profileCatalog;
+                KernelProfiles.Profile profile = catalog == null ? null
+                        : catalog.find(pinned);
+                if (profile != null && id != null && !id.equals(profile.exploit)) {
+                    AutoRoot.setProfileOverride(this, null);
+                    addLog("profile pin cleared: " + pinned + " is a "
+                            + profile.exploit + " profile");
+                }
+            }
+            AutoRoot.setExploitChoice(this, id);
+            String label = id == null ? "automatic"
+                    : ProfileRules.EXPLOIT_DIRTYWRAP.equals(id)
+                            ? "DirtyWrap" : "timer";
+            addLog("exploit choice: " + label
+                    + (id == null ? "" : " (" + id + ")"));
+            applySamsungModeToService();
+            renderExploitSelection();
+            renderProfileSelection();
+            applyDetails();
+            toast("Exploit: " + label);
+            // The catalog's "automatic" marker is computed by the service from
+            // the same choice, so reload it for the picker and warnings.
+            loadProfileCatalog(this::warnExploitChoice);
+        });
+    }
+
+    /**
+     * Says plainly when the chosen exploit cannot run here: a binary without
+     * its endgame, or no published profile for this kernel. Both are logged,
+     * never blocked - the user may be about to install a matching binary.
+     */
+    private void warnExploitChoice() {
+        String id = AutoRoot.exploitChoice(this);
+        if (id == null) {
+            return;
+        }
+        KernelProfiles.Catalog catalog = profileCatalog;
+        if (catalog == null) {
+            return;
+        }
+        String label = profileExploitLabel(id);
+        boolean published = false;
+        boolean supported = false;
+        boolean matches = false;
+        for (KernelProfiles.Profile p : catalog.profiles) {
+            if (!id.equals(p.exploit) || "pushed".equals(p.kind)) {
+                continue;
+            }
+            published = true;
+            supported |= p.exploitSupported;
+            matches |= p.matchesKernel;
+        }
+        String problem = null;
+        if (!published) {
+            problem = "no " + label + " profile is published";
+        } else if (!supported) {
+            problem = "the installed binary has no " + label + " endgame -"
+                    + " press Download exploit (or Prepare)";
+        } else if (!matches) {
+            problem = "no " + label + " profile matches this kernel"
+                    + " (uname -r = " + catalog.runningRelease + ")";
+        }
+        if (problem != null) {
+            addLog("exploit choice: " + problem);
+            toast(problem);
+        }
+    }
+
+    /** The Settings line for the exploit choice. */
+    private void renderExploitSelection() {
+        if (exploitSelection == null) {
+            return;
+        }
+        String choice = AutoRoot.exploitChoice(this);
+        String pinned = AutoRoot.profileOverride(this);
+        KernelProfiles.Catalog catalog = profileCatalog;
+        StringBuilder sb = new StringBuilder();
+        if (choice == null) {
+            sb.append("Exploit: automatic (timer first, DirtyWrap as"
+                    + " fallback).");
+        } else {
+            sb.append("Exploit: ")
+                    .append(profileExploitLabel(choice))
+                    .append(" (").append(choice).append(").");
+        }
+        if (pinned != null && catalog != null) {
+            KernelProfiles.Profile profile = catalog.find(pinned);
+            if (profile != null) {
+                sb.append("\nPinned profile ").append(profile.name)
+                        .append(" runs the ")
+                        .append(profileExploitLabel(profile.exploit))
+                        .append(" endgame regardless.");
+            }
+        }
+        exploitSelection.setText(sb.toString());
     }
 
     private void pickExploitFile() {
@@ -2772,9 +2937,11 @@ public class MainActivity extends Activity {
         wrap.setPadding(dp(20), dp(8), dp(20), 0);
         wrap.addView(input);
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Download exploit")
+                .setTitle("Download exploit binary")
                 .setMessage("The binary replaces the installed one for this "
-                        + "kernel; the previous copy stays in Binary backups.")
+                        + "kernel; the previous copy stays in Binary backups."
+                        + " It must speak protocol " + UserService.APP_PROTOCOL
+                        + " or the app refuses it.")
                 .setView(wrap)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Download", (d, w) ->
@@ -3541,6 +3708,12 @@ public class MainActivity extends Activity {
              * one entry point and quietly not from another.
              */
             service.setForceProfile(AutoRoot.forceProfileEnabled(this));
+            /*
+             * The exploit choice narrows automatic profile selection. It is
+             * pushed with the pin because the service cannot read the app's
+             * preferences; a pin still wins over it.
+             */
+            service.setExploitChoice(AutoRoot.exploitChoice(this));
         } catch (Throwable t) {
             addLog("could not set Samsung mode: " + t);
         }
@@ -3859,6 +4032,7 @@ public class MainActivity extends Activity {
             profileCatalog = loaded;
             ui.post(() -> {
                 renderProfileSelection();
+                renderExploitSelection();
                 applyDetails();
                 if (failure != null && profileSelection != null) {
                     profileSelection.setText(failure);
@@ -4070,6 +4244,12 @@ public class MainActivity extends Activity {
         return exploit == null || exploit.isEmpty() ? "Other" : exploit;
     }
 
+    /** How the UI names an exploit, for sentences about the choice. */
+    private static String profileExploitLabel(String exploit) {
+        return ProfileRules.EXPLOIT_DIRTYWRAP.equals(exploit)
+                ? "DirtyWrap" : "timer";
+    }
+
     /** One line on what the exploit a group belongs to does. */
     private static String exploitHint(String exploit) {
         if (ProfileRules.EXPLOIT_TIMER.equals(exploit)) {
@@ -4220,10 +4400,18 @@ public class MainActivity extends Activity {
         } else {
             KernelProfiles.Profile auto = catalog.automatic();
             line = auto == null ? "No automatic match" : auto.label;
-            detail = auto == null
-                    ? "Nothing published accepts this kernel. Pin a profile to"
-                            + " try one anyway."
-                    : "Matched on release and page size, failing closed.";
+            String choice = AutoRoot.exploitChoice(this);
+            if (auto == null && choice != null) {
+                detail = "No " + profileExploitLabel(choice)
+                        + " profile accepts this kernel. Pick another exploit"
+                        + " under Settings -> Exploit settings, or pin a profile"
+                        + " to try one anyway.";
+            } else {
+                detail = auto == null
+                        ? "Nothing published accepts this kernel. Pin a profile to"
+                                + " try one anyway."
+                        : "Matched on release and page size, failing closed.";
+            }
         }
 
         TextView title = new TextView(this);
@@ -4265,8 +4453,11 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         texts.addView(title);
         TextView sub = new TextView(this);
+        String choice = AutoRoot.exploitChoice(this);
+        String narrowed = choice == null ? ""
+                : " within " + profileExploitLabel(choice) + " profiles";
         sub.setText(active
-                ? "Active - release and page size decide"
+                ? "Active - release and page size decide" + narrowed
                 : "Clear the pin and go back to matching this kernel");
         sub.setTextColor(cOnSurfaceVariant);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
@@ -4656,6 +4847,7 @@ public class MainActivity extends Activity {
         addLog("profile pinned: " + profile.name + " (" + profile.label + ")");
         logPinnedProfileWarnings(profile);
         renderProfileSelection();
+        renderExploitSelection();
         applyDetails();
         toast("Using " + profile.label);
     }
@@ -4665,6 +4857,7 @@ public class MainActivity extends Activity {
         applySamsungModeToService();
         addLog("kernel profile follows automatic selection again");
         renderProfileSelection();
+        renderExploitSelection();
         applyDetails();
         toast("Automatic profile selection");
     }

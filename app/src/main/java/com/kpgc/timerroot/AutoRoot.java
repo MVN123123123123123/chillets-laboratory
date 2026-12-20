@@ -80,6 +80,13 @@ final class AutoRoot {
      * when the kernel cannot be identified from uname -r alone.
      */
     static final String KEY_PROFILE_OVERRIDE = "profile_override";
+    /**
+     * The exploit the user picked in Settings ("cve-2026-98260" for the timer,
+     * "cve-2026-145930" for DirtyWrap), or absent for automatic selection.
+     * Stored device-protected because the auto-root boot path reads it before
+     * the first unlock and passes it to the shell user service.
+     */
+    static final String KEY_EXPLOIT_CHOICE = "exploit_choice";
     static final int SAMSUNG_AUTO = -1;
     /** Restart the Android userspace once KernelSU is loaded (modules apply). */
     static final String KEY_SOFT_RESTART = "soft_restart";
@@ -222,6 +229,30 @@ final class AutoRoot {
             edit.remove(KEY_PROFILE_OVERRIDE);
         } else {
             edit.putString(KEY_PROFILE_OVERRIDE, name);
+        }
+        edit.apply();
+    }
+
+    // ---------------------------------------------------- exploit choice
+
+    /**
+     * The exploit the user chose in Settings, as its CVE id, or null for
+     * automatic selection. The choice narrows which conf directories a run may
+     * use; it never overrides a pinned profile, because a pin already names one
+     * exact file (and with it that file's exploit).
+     */
+    static String exploitChoice(Context context) {
+        String id = prefs(context).getString(KEY_EXPLOIT_CHOICE, null);
+        return id == null || id.isEmpty() ? null : id;
+    }
+
+    /** Stores an explicit exploit, or clears the choice when {@code id} is null. */
+    static void setExploitChoice(Context context, String id) {
+        android.content.SharedPreferences.Editor edit = prefs(context).edit();
+        if (id == null || id.isEmpty()) {
+            edit.remove(KEY_EXPLOIT_CHOICE);
+        } else {
+            edit.putString(KEY_EXPLOIT_CHOICE, id);
         }
         edit.apply();
     }
@@ -827,8 +858,10 @@ final class AutoRoot {
                  * install() keep a newer downloaded binary; 14 -> 15 added
                  * readLogFile(), which hands the log bundle its files;
                  * 15 -> 16 added stageKsud()/ksudInfo(), which replaced the
-                 * ksud the APK used to bundle.
+                 * ksud the APK used to bundle; 16 -> 17 added
+                 * setExploitChoice(), which narrows automatic selection to one
+                 * exploit.
                  */
-                .version(16);
+                .version(17);
     }
 }

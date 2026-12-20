@@ -685,6 +685,16 @@ size in `load_conf()`, so a pick that cannot load fails there. That, plus
 **Import profile**, means a conf change or a new port no longer needs an APK
 rebuild to be tried.
 
+One merged binary carries both endgames, so a banner that has both a timer and
+a DirtyWrap profile runs the timer one automatically. **Settings -> Exploit
+settings -> Change exploit** narrows automatic selection to one exploit
+(`cve-2026-98260` timer or `cve-2026-145930` DirtyWrap); **automatic** restores
+the timer-first fallback. The choice is a preference, not a pin — a pinned
+profile still names its own file. The picker clears a pin of the other exploit
+so the choice is visibly honoured. `UserService.findAutomatic()` applies it
+through `ProfileRules.exploitAllowed()`, and the app pushes it to the shell
+service with the pin because the service cannot read app preferences.
+
 `pcp_free`: set `1` when the kernel frees the order-1 slab through the PCP
 lists (no `mm_page_free` events); the reclaim then gates on `/proc/slabinfo`
 instead. Known `1` on 5.15 and 6.1; for 6.6+ let the QEMU run tell you — if
@@ -903,13 +913,13 @@ links `p7a/dispatch.c` as the single `main`; it also takes the two
 bytes (see `AGENTS.md`). A host smoke build
 (`aarch64-linux-gnu-gcc -static -O2 -pthread p7a/timer_p7a.c -o timer`) checks
 the timer C code but is not the Android binary. The shipped binary must carry
-`TIMER_PROTOCOL=3`, `TIMER_EXPLOITS=cve-2026-98260,cve-2026-145930` (whatever
+`TIMER_PROTOCOL=4`, `TIMER_EXPLOITS=cve-2026-98260,cve-2026-145930` (whatever
 it was actually built with) and `TIMER_SAMSUNG=1`: the app scans for them
 before picking a profile and starts the binary as
-`timer --conf <path> --protocol 3 [--samsung] <mode>`. The dispatcher reads
+`timer --conf <path> --protocol 4 [--samsung] <mode>`. The dispatcher reads
 the conf's `exploit` key to choose the loader; without `--conf`, or with a
 lower protocol, the loader refuses with `OLD_APP_DETECTED` /
-`TIMER_PROTOCOL=3` instead of planting. A stale binary with a current marker
+`TIMER_PROTOCOL=4` instead of planting. A stale binary with a current marker
 can survive an APK update in the shell service; the
 beta channel force-refreshes the rolling asset for that reason — when a fix
 "does not appear" on device, compare the staged binary's SHA-256 with the
@@ -1148,7 +1158,7 @@ Grep the log; each line maps to one cause.
 | `[!] slab geometry mismatch: conf order=… slabinfo order=…` | SLUB chose a different order than the conf | calibration used the slabinfo geometry; record the finding and, if it is stable, write the real `slab_order`/`slab_size` into the conf |
 | `victim offset … is not a multiple of timer_alloc` | `slab_size` is not the kernel's real slab size, so the object sits in the other half of the block | trust `[+] slab geometry confirmed by slabinfo`; if the conf and slabinfo disagree, fix the conf |
 | `slabinfo unreadable; address periodicity says order=…` | shell lacks DAC permission/supplementary `log`, or SELinux denies `proc_slabinfo` (the kernel normally creates the file `0400`) | the order was derived from timer addresses; audit the complete access chain and confirm the derived order matches the conf |
-| `OLD_APP_DETECTED` / `TIMER_PROTOCOL=3` | app/binary protocol mismatch, or binary started without `--conf` | update app / refresh binary; pass `--conf … --protocol 3`; if a new binary broke it, restore the last working one under **Settings -> Binary backups** |
+| `OLD_APP_DETECTED` / `TIMER_PROTOCOL=4` | app/binary protocol mismatch, or binary started without `--conf` | update app / refresh binary; pass `--conf … --protocol 4`; if a new binary broke it, restore the last working one under **Settings -> Binary backups** |
 | `resuid=0/0/0` in QEMU | harness ran as root, so F11 proved nothing | drop to uid 2000 with `runhigh` and re-run |
 | `FAIL(no-report)` while the transcript shows `cred writes landed` + `ROOT_SHELL_OK` | the gate still wants `euid=0`, but a uid-only plant wakes with `euid=2000` | fix `gate_verify()` to accept `uid=0 euid=0` or `euid=2000` and require `resuid=0/0/…` |
 | F7 passes for a profile whose Image is not the one booted | the gate only checked `target=lynx`, a constant the binary prints for every profile | also compare `kernel=`/`pagesize=` against the conf (current `gate_target()`) |
@@ -1233,7 +1243,7 @@ of record.
 10. **Report the measured rate**, not the hoped-for one.
 11. **Never qualify F11 from a root QEMU run** — drop to uid 2000 first; a
     child that starts as root proves nothing.
-12. **Never trust a stale binary** — check `TIMER_PROTOCOL=3` and the built
+12. **Never trust a stale binary** — check `TIMER_PROTOCOL=4` and the built
     asset's hash before blaming a profile for a missing fix; **Binary
     backups** restores the last binary that worked without a PC.
 13. **Read `CONFIG_POSIX_CPU_TIMERS_TASK_WORK` before deriving anything.** If
@@ -1292,7 +1302,7 @@ of record.
       exist), run as uid 2000, with `resuid=0/0/2000` + `ROOT_SHELL_OK`.
       A kernel without `CONFIG_POSIX_CPU_TIMERS_TASK_WORK` cannot reach F11:
       log it as *unsupported by configuration* and stop at F10 instead.
-- [ ] Binary carries `TIMER_PROTOCOL=3` and is started with `--conf … --protocol 3`.
+- [ ] Binary carries `TIMER_PROTOCOL=4` and is started with `--conf … --protocol 4`.
 - [ ] Device: `woke uid=0` + `getenforce=Permissive` + `u:r:ksu:s0`; full
       F15 is 10/10 cold boots and a measured rate over 200 runs. A single
       successful run can mark the row `tested`, but the missing checks stay

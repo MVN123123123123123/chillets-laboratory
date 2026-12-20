@@ -14,7 +14,7 @@ import java.nio.file.Files;
  *
  * The shell user service deliberately keeps any installed timer that speaks
  * the current protocol, because the installed copy may be a newer download.
- * That also means a beta APK can keep running a stale protocol-3 binary that
+ * That also means a beta APK can keep running a stale protocol-4 binary that
  * predates an exploit fix: the protocol marker alone cannot tell the two
  * apart. On the beta channel we therefore re-download the rolling beta asset
  * on every run and force-install it, so the binary always matches the source
@@ -27,7 +27,7 @@ import java.nio.file.Files;
 final class BetaBinaryRefresh {
 
     private static final String TAG = "ChilletLab";
-    private static final String PROTOCOL_MARKER = "TIMER_PROTOCOL=3";
+    private static final String PROTOCOL_MARKER = "TIMER_PROTOCOL=4";
     private static final String TARGET_MARKER = "target=lynx";
     private static final long MIN_BYTES = 100_000L;
 

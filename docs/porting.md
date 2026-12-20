@@ -685,9 +685,9 @@ profile.
 **Gate F6 is:** 0 validator errors, 0 `selfcheck` failures, correct `target`
 output, wrong banner refused, and `tools/selftest/run.sh` passing.
 
-The app always starts the binary as `timer --conf <profile> --protocol 3`
+The app always starts the binary as `timer --conf <profile> --protocol 4`
 (`--samsung` too for Samsung profiles). The binary refuses to run without a
-profile and prints `OLD_APP_DETECTED` / `TIMER_PROTOCOL=3` if an older app
+profile and prints `OLD_APP_DETECTED` / `TIMER_PROTOCOL=4` if an older app
 starts it. A rebuilt binary must keep those literal markers, or the app will
 not select it at all.
 
@@ -891,9 +891,9 @@ A host build (`aarch64-linux-gnu-gcc -static -O2 -pthread p7a/timer_p7a.c`) is
 fine for checking the timer C code on the host, but it is not the binary to run
 on Android.
 
-The app accepts only binaries carrying `TIMER_PROTOCOL=3`
+The app accepts only binaries carrying `TIMER_PROTOCOL=4`
 (`TIMER_SAMSUNG=1` for Samsung-capable builds, and a `TIMER_EXPLOITS=` list)
-and always passes `--conf <profile> --protocol 3`. `--list-exploits` prints
+and always passes `--conf <profile> --protocol 4`. `--list-exploits` prints
 that list.
 
 The shell service can keep an older binary across an APK update. The beta
@@ -967,6 +967,19 @@ uid 2000 in QEMU on that banner:
 insmod tls.ko
 timer --conf conf/cve-2026-145930/<release>.conf setup
 ```
+
+The stage-1 write needs an Android userspace it does not have: `setup` resolves
+`/system/bin/iptables` (or `ip6tables`, `iptables-restore`) as an aarch64 ELF
+and splices over loopback TLS. The timer initramfs has neither, so it stops at
+`cannot parse ELF entry for known iptables targets` before the write; with an
+ELF in place the next stop is `TCP_ULP: No such file or directory`, the missing
+`tls.ko` from the line above. Both are environment limits, not profile
+failures.
+
+An automatic run tries the timer profile first, so on a banner that has one a
+DirtyWrap profile is only chosen after **Settings -> Exploit settings ->
+Change exploit -> Use DirtyWrap**. That choice narrows automatic selection to
+`conf/cve-2026-145930/`; a pinned profile still names its own file.
 
 Stage 1 (netd re-exec, root shell, SELinux, KernelSU) has no analogue in the
 timer gates and only runs on a device with an Android userspace. The merged
@@ -1090,7 +1103,7 @@ BTF (`0x48` on 6.6/6.12, `0x40` on 6.1). The KSU env entry points are
 11. **Report the measured rate**, not the hoped-for one.
 12. **Never qualify F11 from a root QEMU run** — drop to uid 2000 first; a
     child that starts as root proves nothing.
-13. **Never trust a stale binary** — check `TIMER_PROTOCOL=3` and the built
+13. **Never trust a stale binary** — check `TIMER_PROTOCOL=4` and the built
     asset's hash before blaming a profile for a missing fix, and use **Binary
     backups** to return to the last binary that worked.
 14. **Never widen the `timer_site` match to make a device calibrate.** The
@@ -1140,8 +1153,8 @@ different, or the profile's call site belongs to another image.
       exists, run as uid 2000 with `resuid=0/0/2000` + `ROOT_SHELL_OK`.
       A kernel without `CONFIG_POSIX_CPU_TIMERS_TASK_WORK` cannot reach F11:
       log it as *unsupported by configuration* and stop at F10 instead.
-- [ ] Binary carries `TIMER_PROTOCOL=3` and is started with
-      `--conf … --protocol 3`.
+- [ ] Binary carries `TIMER_PROTOCOL=4` and is started with
+      `--conf … --protocol 4`.
 - [ ] Device: `woke uid=0`, `getenforce=Permissive`, `u:r:ksu:s0`; the full
       F15 bar is 10/10 cold boots and a measured rate over 200 runs. A single
       successful run can mark the row `tested`, but the missing checks stay

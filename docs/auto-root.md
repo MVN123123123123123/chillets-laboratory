@@ -322,7 +322,10 @@ One exploit per boot; retry only failures that happened before it:
 State to keep in device protected prefs:
 
 - `auto_root` (bool), `auto_root_action` (`fake`|`shell`), `last_boot_time`,
-  `last_result`, `setup_done`.
+  `last_result`, `setup_done`;
+- `profile_override` and `exploit_choice`: the boot path pushes both to the
+  shell user service before the run, because the service cannot read app
+  preferences.
 
 ---
 

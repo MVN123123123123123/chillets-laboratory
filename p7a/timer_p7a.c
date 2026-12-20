@@ -87,10 +87,11 @@
  * App <-> binary interface version.  Bump it whenever the arguments or the
  * conf schema change incompatibly, and pass the same value from UserService.
  * The conf-driven rewrite is protocol 2; protocol 3 adds the Samsung
- * DEFEX/KDP endgame.  An older app starts the binary
- * without --conf/--protocol, which the binary detects and refuses.
+ * DEFEX/KDP endgame; protocol 4 is the merged binary that advertises both
+ * endgames (TIMER_EXPLOITS) and lets the app pick one.  An older app starts
+ * the binary without --conf/--protocol, which the binary detects and refuses.
  */
-#define APP_PROTOCOL 3
+#define APP_PROTOCOL 4
 #define EXIT_OLD_APP 78
 
 /*
