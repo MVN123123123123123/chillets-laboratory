@@ -925,7 +925,13 @@ the timer C code but is not the Android binary. The shipped binary must carry
 `TIMER_PROTOCOL=4`, `TIMER_EXPLOITS=cve-2026-98260,cve-2026-145930` (whatever
 it was actually built with) and `TIMER_SAMSUNG=1`: the app scans for them
 before picking a profile and starts the binary as
-`timer --conf <path> --protocol 4 [--samsung] <mode>`. The dispatcher reads
+`timer --conf <path> --protocol 4 [--samsung] <mode>`. The `TIMER_EXPLOITS=`
+value is a **comma-separated list**, and `BinaryMarker` is its only reader
+(`tools/selftest` drives it against the real binary): a scan that stops at the
+first comma reports a merged build as timer-only, which the UI shows as "the
+installed timer has no cve-2026-145930 endgame" however often the binary is
+reinstalled. Treat that message as a truncating marker read, not a stale asset,
+unless the staged binary's own `strings` output disagrees. The dispatcher reads
 the conf's `exploit` key to choose the loader; without `--conf`, or with a
 lower protocol, the loader refuses with `OLD_APP_DETECTED` /
 `TIMER_PROTOCOL=4` instead of planting. A stale binary with a current marker

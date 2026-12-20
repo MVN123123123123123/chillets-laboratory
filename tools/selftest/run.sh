@@ -26,6 +26,23 @@ javac -Xlint:all -d "$out" \
 
 java -cp "$out" com.kpgc.timerroot.ProfileRulesTest "$root/conf"
 
+# BinaryMarker is the reader for the markers an installed binary embeds, the
+# one place the app decides "does this build carry DirtyWrap". It is pure Java,
+# so it is driven straight against the binary in the repo: a parser that
+# disagrees with what the compiler emitted is exactly the bug this catches.
+# APP_PROTOCOL is passed in because UserService (which owns it) is stubbed.
+bin=${TIMER_BIN:-$root/p7a/timer_p7a}
+protocol=$(grep -m1 'APP_PROTOCOL = [0-9]' \
+    "$root/app/src/main/java/com/kpgc/timerroot/UserService.java" \
+    | sed 's/[^0-9]//g')
+
+javac -Xlint:all -d "$out" \
+    "$root/app/src/main/java/com/kpgc/timerroot/ProfileRules.java" \
+    "$root/app/src/main/java/com/kpgc/timerroot/BinaryMarker.java" \
+    "$root/tools/selftest/src/com/kpgc/timerroot/BinaryMarkerTest.java"
+
+java -cp "$out" com.kpgc.timerroot.BinaryMarkerTest "$bin" "$protocol"
+
 # RunDiagnostics and LogBundle pull in the FailureClassifier and the log paths
 # the service publishes, plus a handful of Android types. The stubs stand in
 # for those; the files under test are the app's own, unmodified.

@@ -897,7 +897,10 @@ on Android.
 The app accepts only binaries carrying `TIMER_PROTOCOL=4`
 (`TIMER_SAMSUNG=1` for Samsung-capable builds, and a `TIMER_EXPLOITS=` list)
 and always passes `--conf <profile> --protocol 4`. `--list-exploits` prints
-that list.
+that list. The list is comma-separated, so a binary built with DirtyWrap
+carries both ids; `BinaryMarker` reads it, and a build whose marker it cannot
+read shows up as "the installed timer has no cve-2026-145930 endgame" whatever
+the profile says.
 
 The shell service can keep an older binary across an APK update. The beta
 channel force-refreshes the rolling asset; if a fix appears not to take effect,

@@ -1002,20 +1002,8 @@ public class UserService extends IUserService.Stub {
 
     /** Streams a file looking for a literal ASCII marker. */
     private static boolean fileHasMarker(File file, String marker) {
-        byte[] want = marker.getBytes(StandardCharsets.US_ASCII);
         try (InputStream in = new FileInputStream(file)) {
-            byte[] buf = new byte[1 << 16];
-            int keep = Math.max(0, want.length - 1);
-            int carry = 0;
-            int n;
-            while ((n = in.read(buf, carry, buf.length - carry)) > 0) {
-                int len = carry + n;
-                if (indexOf(buf, len, want) >= 0) {
-                    return true;
-                }
-                carry = Math.min(keep, len);
-                System.arraycopy(buf, len - carry, buf, 0, carry);
-            }
+            return BinaryMarker.contains(in, marker);
         } catch (Throwable ignored) {
         }
         return false;
@@ -1074,20 +1062,10 @@ public class UserService extends IUserService.Stub {
         }
         binaryProtocol = 0;
         binaryProbeError = false;
-        byte[] want = ("TIMER_PROTOCOL=" + APP_PROTOCOL).getBytes(StandardCharsets.US_ASCII);
+        String want = "TIMER_PROTOCOL=" + APP_PROTOCOL;
         try (InputStream in = new FileInputStream(BIN)) {
-            byte[] buf = new byte[1 << 16];
-            int keep = want.length - 1;
-            int carry = 0;
-            int n;
-            while ((n = in.read(buf, carry, buf.length - carry)) > 0) {
-                int len = carry + n;
-                if (indexOf(buf, len, want) >= 0) {
-                    binaryProtocol = APP_PROTOCOL;
-                    break;
-                }
-                carry = Math.min(keep, len);
-                System.arraycopy(buf, len - carry, buf, 0, carry);
+            if (BinaryMarker.contains(in, want)) {
+                binaryProtocol = APP_PROTOCOL;
             }
         } catch (Throwable t) {
             Log.w(TAG, "protocol probe failed: " + t);
@@ -1112,20 +1090,9 @@ public class UserService extends IUserService.Stub {
             return binarySamsung == 1;
         }
         binarySamsung = 0;
-        byte[] want = SAMSUNG_MARKER.getBytes(StandardCharsets.US_ASCII);
         try (InputStream in = new FileInputStream(BIN)) {
-            byte[] buf = new byte[1 << 16];
-            int keep = want.length - 1;
-            int carry = 0;
-            int n;
-            while ((n = in.read(buf, carry, buf.length - carry)) > 0) {
-                int len = carry + n;
-                if (indexOf(buf, len, want) >= 0) {
-                    binarySamsung = 1;
-                    break;
-                }
-                carry = Math.min(keep, len);
-                System.arraycopy(buf, len - carry, buf, 0, carry);
+            if (BinaryMarker.contains(in, SAMSUNG_MARKER)) {
+                binarySamsung = 1;
             }
         } catch (Throwable t) {
             Log.w(TAG, "Samsung marker probe failed: " + t);
@@ -1143,20 +1110,9 @@ public class UserService extends IUserService.Stub {
             return binaryForce == 1;
         }
         binaryForce = 0;
-        byte[] want = FORCE_MARKER.getBytes(StandardCharsets.US_ASCII);
         try (InputStream in = new FileInputStream(BIN)) {
-            byte[] buf = new byte[1 << 16];
-            int keep = want.length - 1;
-            int carry = 0;
-            int n;
-            while ((n = in.read(buf, carry, buf.length - carry)) > 0) {
-                int len = carry + n;
-                if (indexOf(buf, len, want) >= 0) {
-                    binaryForce = 1;
-                    break;
-                }
-                carry = Math.min(keep, len);
-                System.arraycopy(buf, len - carry, buf, 0, carry);
+            if (BinaryMarker.contains(in, FORCE_MARKER)) {
+                binaryForce = 1;
             }
         } catch (Throwable t) {
             Log.w(TAG, "force marker probe failed: " + t);
@@ -1186,8 +1142,8 @@ public class UserService extends IUserService.Stub {
         if (binaryExploits.isEmpty()) {
             return ProfileRules.EXPLOIT_TIMER.equals(exploit);
         }
-        for (String s : binaryExploits.split(",")) {
-            if (s.trim().equals(exploit)) {
+        for (String s : BinaryMarker.exploits(binaryExploits)) {
+            if (s.equals(exploit)) {
                 return true;
             }
         }
@@ -1196,51 +1152,12 @@ public class UserService extends IUserService.Stub {
 
     /** The comma-separated exploit list an installed binary embeds. */
     private String readExploitList() {
-        final String prefix = "TIMER_EXPLOITS=";
-        byte[] want = prefix.getBytes(StandardCharsets.US_ASCII);
-        StringBuilder found = new StringBuilder();
         try (InputStream in = new FileInputStream(BIN)) {
-            byte[] buf = new byte[1 << 16];
-            int keep = want.length - 1;
-            int carry = 0;
-            int n;
-            while ((n = in.read(buf, carry, buf.length - carry)) > 0) {
-                int len = carry + n;
-                int at = indexOf(buf, len, want);
-                if (at >= 0) {
-                    int i = at + want.length;
-                    while (i < len) {
-                        char c = (char) (buf[i] & 0xff);
-                        if (!(c == '-' || Character.isLetterOrDigit(c))) {
-                            break;
-                        }
-                        found.append(c);
-                        i++;
-                    }
-                    break;
-                }
-                carry = Math.min(keep, len);
-                System.arraycopy(buf, len - carry, buf, 0, carry);
-            }
+            return BinaryMarker.value(in, BinaryMarker.EXPLOITS);
         } catch (Throwable t) {
             Log.w(TAG, "exploit list probe failed: " + t);
+            return "";
         }
-        return found.toString();
-    }
-
-    /** Plain substring search over the first {@code len} bytes of a buffer. */
-    private static int indexOf(byte[] hay, int len, byte[] needle) {
-        int last = len - needle.length;
-        outer:
-        for (int i = 0; i <= last; i++) {
-            for (int j = 0; j < needle.length; j++) {
-                if (hay[i + j] != needle[j]) {
-                    continue outer;
-                }
-            }
-            return i;
-        }
-        return -1;
     }
 
     /** The message shown when the installed binary predates the conf rewrite. */
