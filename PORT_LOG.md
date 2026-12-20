@@ -4094,3 +4094,84 @@ profiles: `conf/cve-2026-98260/6.1.176-android14-11-g8bc4db3e2da0-ab16799669.con
   `runhigh: uid=2000 euid=2000 gid=2000`, `slab geometry confirmed by
   slabinfo`, `pcp reclaim go`, `child report uid=0 euid=0 … resuid=0/0/2000`
   and `ROOT_SHELL_OK`. F12–F16 need the device.
+
+---
+
+## A confident periodicity fit outranks the base vote — Galaxy A06 (SM-A066B), 6.18.21
+
+A field log from `samsung-a066b-6.18.21` (Android 17, 4K, `timer_alloc 0x180`)
+showed the opposite of the intended behaviour. `calibrate_base()` derived the
+geometry correctly and then threw it away one statement later:
+
+```
+[+] slabinfo unreadable; address periodicity confirms order=1 size=0x2000
+[!] slab geometry mismatch: conf order=1 size=0x2000, vote order=0 size=0x1000;
+    using voted geometry
+[base] ... count=22 order=0 size=0x1000
+```
+
+`/proc/slabinfo` was unreadable (the access chain did not reach shell), so the
+periodicity arm ran and set `best_order/best_size` to the derived order 1. The
+vote loop that follows then overwrote them: a warm cache left only 22 page
+pairs, the order-0 vote won on count, and `best_order` became 0. The
+`!have_si && bestc >= 4` guard only *reasserts* a voted geometry, so nothing
+restored the derived value.
+
+Every later write then failed the offset audit — the victim's in-slab offset
+inside a 4K window is `0xe00` / `0x500` / `0x380`, none of which divide `0x180`,
+while the same addresses inside the real 8K block are `0x1e00` / `0x1500` /
+`0x1380`, exact multiples:
+
+```
+[-] plant1 victim offset 0xe00 is not a multiple of timer_alloc=0x180
+    (order=0 size=0x1000): wrong slab geometry for this kernel
+...
+[!] fake cred write failed -- parking without reap (zombie held)
+```
+
+The profile was right — `slab_order 1`, `slab_size 8192`, `timer_alloc 0x180`
+all match the build — so this was never a porting error.
+
+Two changes:
+
+- `derive_order_from_ptrs()` reports whether exactly one order explains the
+  capture, and only then is the fit authoritative: the vote may still supply
+  the linear-map base (the base is a property of the direct map), but it no
+  longer re-labels the block size. A capture that fits several orders — one
+  slab, every object in its low half — keeps the conf value rather than
+  adopting the function's `0` return as "order 0".
+- `run_plant()` re-fits the kept addresses when a victim offset fails the
+  `timer_alloc` test, and adopts a larger block only when that fit singles out
+  one order. This is the second line of defence for a log where calibration
+  did not overrule the vote.
+
+The `fake` endgame also now calls `vr_neutralize()`; it previously ran only on
+the zero path, which is why a vivo `fake` run could have every plant land and
+still lose the child to `vr.ko`.
+
+QEMU, uid 2000, `slabinfo` forced unreadable by leaving `/proc/slabinfo` 0400:
+
+| gate | result |
+|---|---|
+| slabinfo | pass (`posix` order 1, obj 264, 31/slab) |
+| F7 `target` | pass |
+| F8 `ids` | pass (`a=275 f=273 n=1029`) |
+| F9 `probe` | pass (`recs=4096 kept=4096`) |
+| F10 `leak` | pass (`made=512 votes=512`) |
+| F11 `verify` | pass — `resuid=0/0/2000` |
+
+Transcript logs `slabinfo unreadable; address periodicity confirms order=1
+size=0x2000` followed by `[base] … order=1 size=0x2000`: the unreadable-slabinfo
+path still calibrates and the geometry survives into the plants. QEMU never
+produces the 22-pair warm-cache vote that triggered the field failure, so the
+override itself is proven by the field log above, not by a QEMU reproducer;
+the harness only shows that the new precedence does not regress a case where
+the vote happens to agree. 16K profiles (`6.1.172` `-16k`, order 0) and the
+6.6.118 / 6.18.21 families still pass.
+
+The fit itself was checked against the field captures in isolation. With the
+A06 geometry (21 objects of `0x180` per 8K block) a 40-record capture resolves
+`order=1` uniquely; a 4K block resolves `order=0`; a 16K block needs 512
+records before `order=2` is the only candidate. A capture of 20-22 addresses
+from one 8K slab fits every candidate order equally, which is why confidence
+now means uniqueness and not merely "the alignment test passed".

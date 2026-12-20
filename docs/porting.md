@@ -742,14 +742,17 @@ order from the phone's possible-CPU count, which can differ from the QEMU boot.
 The binary reads `/proc/slabinfo` first when it can and logs either
 `slab geometry confirmed by slabinfo` or
 `slab geometry mismatch … using slabinfo geometry`. Record the
-`[base] … order=… size=…` line as a finding.
+`[base] … order=… size=…` line as a finding; `vote_order=`/`vote_size=` on the
+same line is what the page-event vote suggested, which never changes the
+geometry.
 
 Do not trust the page-event vote by itself. It only sees slabs created inside
 its capture window, so a warm cache (a second run in the same boot) allocates
 almost nothing and the vote can collapse to the wrong order — halving
 `slab_size` and putting the fake cred in the other half of the block. The
-current binary drains free objects before measuring and rejects a victim whose
-offset is not a multiple of `timer_alloc`.
+current binary drains free objects before measuring, lets only slabinfo or a
+periodicity fit that singles out one order set the geometry, and rejects a
+victim whose offset is not a multiple of `timer_alloc`.
 
 ### Run the gates in order
 
@@ -1068,7 +1071,9 @@ skips that gate, so non-vivo profiles behave exactly as before:
 - `vr_tp_sys_exit_funcs` (`__tracepoint_sys_exit + BTF tracepoint.funcs`):
   `vr.ko`'s sys_exit probe silently kills the uid-0 child before it reports
   (`child report missing`, exit status 0). The binary zeroes this pointer
-  before planting uid/euid, so plain `shell` mode works.
+  before planting uid/euid, so plain `shell` mode works. The `fake` path
+  disarms it too; an older binary only did so on the zero path, so a `fake`
+  run on vivo still ended in `child report missing` after every plant landed.
 - `sig_enforce`, `module_blacklist`, `kptr_restrict`, `perf_event_paranoid`:
   cleared by the `CVE_KSU_MODE=1` KernelSU/LKM endgame before `finit_module`.
 - `module_notify_list`, `modules`, `load_module`: emitted only for profiles

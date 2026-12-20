@@ -150,9 +150,15 @@ halves `SLAB_SIZE` and breaks the attack in two independent ways:
   block only ever covers the first half — the half without the node.
 
 `calibrate_base()` therefore drains the free objects reported by slabinfo
-before measuring, restoring the cold profile. `run_plant()` additionally
-rejects a victim whose in-slab offset is not a multiple of `timer_alloc` and
-retries, so a wrong geometry fails loudly instead of writing elsewhere.
+before measuring, restoring the cold profile. A periodicity fit counts as
+authoritative only when exactly one candidate order explains the captured
+addresses; then the vote may supply the linear-map base but cannot re-label
+the geometry, so a warm-cache `order=0` vote cannot halve an order-1 block. A
+capture that fits several orders (one slab, everything in the low half) keeps
+the conf value instead of guessing. `run_plant()` additionally re-fits the kept
+addresses and adopts a larger block when the victim offset does not divide
+`timer_alloc`, and otherwise rejects and retries, so a wrong geometry fails
+loudly instead of writing elsewhere.
 
 16K-page builds keep the same family values but override `page_size = 16384`,
 `page_shift = 14`, `slab_order = 0`, `slab_size = 16384`, and a different
@@ -874,10 +880,13 @@ a repeat means the capture window is too short. Either way, re-run the profile
 from the start and record the miss — lengthen the settle before `ids` so the
 free lands in the window, and never add guest memory.
 
-`calibrate_base()` runs on every mode before the gates: it votes the linear
-base for slab orders 0–3 and can override the conf geometry (see §2). Record
-the `[base] … order=… size=…` line; a mismatch against the conf is a finding
-even when all gates pass. F14 is the mass run: `mass.py` boots every profile
+`calibrate_base()` runs on every mode before the gates: it computes the linear
+base by voting slab orders 0–3, but the block size itself only ever comes from
+slabinfo or from a periodicity fit that singles out one order — the vote logs
+as `vote_order=`/`vote_size=` on the `[base]` line and never changes the
+geometry (see §2). Record the `[base] … order=… size=…` line; a mismatch
+against the conf is a finding even when all gates pass. F14 is the mass run:
+`mass.py` boots every profile
 with a workspace Image, at its own page size, and drives all gates with the
 shipped binary; reference results (including the two provenance/environment
 exceptions) live in `PORT_LOG.md` §F14 and the JSON logs. Profiles with no
@@ -1048,7 +1057,8 @@ step, so other vendors are unchanged):
 
 - `vr_tp_sys_exit_funcs` = `__tracepoint_sys_exit` + BTF
   `struct tracepoint.funcs` offset (`0x48` on 6.6/6.12, `0x40` on 6.1).
-  The binary zeroes it before planting credentials (`vr_neutralize`).
+  The binary zeroes it before planting credentials (`vr_neutralize`), on the
+  zero and the `fake` path alike.
 - `sig_enforce`, `module_blacklist`, `kptr_restrict`, `perf_event_paranoid`
   are the module-load gates for the KernelSU/LKM chain.
 - `module_notify_list`, `modules`, `load_module` are only emitted when
@@ -1155,9 +1165,11 @@ Grep the log; each line maps to one cause.
 | `conf release prefix mismatch` | banner ≠ profile | correct port or new conf — never bypass |
 | `[force] conf release mismatch: … - running anyway` | `--force` was on, so the profile's release does not match this kernel and the run continued deliberately. Not a defect in the profile file; the gate did its job and was skipped | turn `--force` off (Settings → Kernel profile) to see the refusal again; a plain `conf release mismatch` with no `[force]` prefix is the real thing |
 | `uid plant n left child uid=…; retrying` / `euid plant n left child euid=…; retrying` | reaped but the stale erase missed the payload (free landed late) | expected; fresh-pool retry handles it — check spray/timing if all 6 fail |
-| `[!] slab geometry mismatch: conf order=… slabinfo order=…` | SLUB chose a different order than the conf | calibration used the slabinfo geometry; record the finding and, if it is stable, write the real `slab_order`/`slab_size` into the conf |
-| `victim offset … is not a multiple of timer_alloc` | `slab_size` is not the kernel's real slab size, so the object sits in the other half of the block | trust `[+] slab geometry confirmed by slabinfo`; if the conf and slabinfo disagree, fix the conf |
-| `slabinfo unreadable; address periodicity says order=…` | shell lacks DAC permission/supplementary `log`, or SELinux denies `proc_slabinfo` (the kernel normally creates the file `0400`) | the order was derived from timer addresses; audit the complete access chain and confirm the derived order matches the conf |
+| `[!] slab geometry mismatch: conf order=… size=…, slabinfo order=…` | the kernel's `pagesperslab` disagrees with the conf | slabinfo won; record the finding and, if it is stable, write the real `slab_order`/`slab_size` into the conf |
+| `victim offset … is not a multiple of timer_alloc` | `slab_size` is not the kernel's real slab size, so the object sits in the other half of the block | trust `[+] slab geometry confirmed by slabinfo`; if the conf and slabinfo disagree, fix the conf. The plant re-fits the kept addresses and adopts a larger block before rejecting, so a repeated line means no candidate order fits — collect the capture |
+| `vote suggested order=… size=…, conf says …; keeping the conf` | slabinfo was unreadable, no periodicity fit singled out one order, and the page-event vote disagreed with the conf | informational: the vote only sees slabs allocated in its window, so it is not evidence against the conf. If plants then fail on geometry, the conf really is wrong |
+| `slabinfo unreadable; address periodicity says order=…` | shell lacks DAC permission/supplementary `log`, or SELinux denies `proc_slabinfo` (the kernel normally creates the file `0400`) | the order was derived from timer addresses and outranks the vote; audit the complete access chain and confirm the derived order matches the conf |
+| `slabinfo unreadable and the capture does not single out one order` | the fit matched several candidate orders (usually one slab, every object in the low half) so no geometry could be proven | the conf value was kept; if the run then fails on geometry, collect the capture and check `count=` / `recs=` on the `[base]` line |
 | `OLD_APP_DETECTED` / `TIMER_PROTOCOL=4` | app/binary protocol mismatch, or binary started without `--conf` | update app / refresh binary; pass `--conf … --protocol 4`; if a new binary broke it, restore the last working one under **Settings -> Binary backups** |
 | `resuid=0/0/0` in QEMU | harness ran as root, so F11 proved nothing | drop to uid 2000 with `runhigh` and re-run |
 | `FAIL(no-report)` while the transcript shows `cred writes landed` + `ROOT_SHELL_OK` | the gate still wants `euid=0`, but a uid-only plant wakes with `euid=2000` | fix `gate_verify()` to accept `uid=0 euid=0` or `euid=2000` and require `resuid=0/0/…` |
