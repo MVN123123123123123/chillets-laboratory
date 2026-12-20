@@ -571,13 +571,14 @@ Seven full packages from `sysupgrade.vivo.com.cn`; the X200 family shares one
 kernel, and X Fold5 is the only 6.1 build here. Its release carries
 `-maybe-dirty`, so that profile lives under `conf/cve-2026-98260/dirty/` with an identity pin.
 All four distinct kernels were booted from their factory `Image` in QEMU and
-ran F7-F11 as uid 2000.
+ran F7-F11 as uid 2000. The X200 Pro mini row is the batch's hardware run
+(2026-12-20, manager screenshot only, see the OPPO/vivo notes).
 
 | Device | Model | Vendor build | Kernel | Profile | Status |
 |---|---|---|---|---|---|
 | vivo X200 | PD2415 | `16.1.13.1.W10.V000L1` | `6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k` | `conf/cve-2026-98260/6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k.conf` | verified in QEMU |
 | vivo X200 Pro | PD2405 | `16.1.25.1.W10.V000L1` | `6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k` | `conf/cve-2026-98260/6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k.conf` | verified in QEMU |
-| vivo X200 Pro mini | PD2419 | `16.1.13.1.W10.V000L1` | `6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k` | `conf/cve-2026-98260/6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k.conf` | verified in QEMU |
+| vivo X200 Pro mini | PD2419 | `16.1.13.1.W10.V000L1` | `6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k` | `conf/cve-2026-98260/6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k.conf` | **tested** (hardware 2026-12-20) |
 | vivo X200s | PD2458 | `16.1.13.1.W10.V000L1` | `6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k` | `conf/cve-2026-98260/6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k.conf` | verified in QEMU |
 | vivo X200 Ultra | PD2454 | `16.1.20.8.W10.V000L1` | `6.6.127-android15-8-g468e81627094-abogki530796776-4k` | `conf/cve-2026-98260/6.6.127-android15-8-g468e81627094-abogki530796776-4k.conf` | verified in QEMU |
 | iQOO 13 | PD2408 | `16.1.19.14.W10.V000L1` | `6.6.127-android15-8-g24b70dd1cb81-abogki543627741-4k` | `conf/cve-2026-98260/6.6.127-android15-8-g24b70dd1cb81-abogki543627741-4k.conf` | verified in QEMU |
@@ -655,8 +656,9 @@ not publish the value for that build; read the real value on a device with
 - **tested** means a cold boot, a settled device and the full chain ran on
   hardware. The Pixel 7a (`CP3A.261005.002.A1`), the Pixel 9a
   (`CP3A.261005.005`), the Pixel 10a (`CP3A.261005.005`), the Pixel 6a
-  (`CP4A.261205.008.B2`), the Pixel 10 Pro (`CP4A.261205.008.B3`) and the
-  OnePlus 13 (`17.0.0.102(EX01)`) meet that bar.
+  (`CP4A.261205.008.B2`), the Pixel 10 Pro (`CP4A.261205.008.B3`), the OnePlus
+  13 (`17.0.0.102(EX01)`) and the vivo X200 Pro mini (`16.1.13.1.W10.V000L1`)
+  meet that bar.
 - **verified in QEMU** means F7-F11 passed against the unmodified factory
   kernel (or a throwaway vendor-hook-patched `Image` where the factory kernel
   calls Knox/RKP, noted under Samsung). F12 (`permissive`) and F13 (`fake`)
@@ -866,6 +868,17 @@ not publish the value for that build; read the real value on a device with
   belong in `conf/cve-2026-98260/unsupported/`. Every distinct kernel was booted from its
   factory `Image` in QEMU; the shipped binary passed F7-F11 as uid 2000 and
   `selfcheck` on all seven new profiles.
+- The X200 Pro mini (`PD2419`) is the batch's first hardware run
+  (2026-12-20). KernelSU Manager `v3.3.2 (32767-7)`, `Custom`, on
+  `6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k`, reporting
+  `Working [Jailbreak mode]` with `LKM`, SELinux `Permissive` and seccomp
+  `Filter`. The manager derives `Working` from `su -c id`, so the plant, the
+  profile match and the late-load are proven on the device — a mismatched
+  conf is refused rather than falling back, so the banner matched.
+  `Permissive` is what any root shell can set, so it is not F12 evidence, and
+  the run adds no `resuid` transcript and no 200-run reliability measurement.
+  The other three devices sharing this kernel stay `verified in QEMU`; the
+  manager does not distinguish them from the mini.
 - The OPPO/vivo batch also exposed a BTF trap: the vivo X Fold5 `Image` ships
   a `struct cred` BTF record of `0xb0`, but `cred_init` passes `0xb8` to
   `kmem_cache_create` and the live `prepare_creds` trace allocates

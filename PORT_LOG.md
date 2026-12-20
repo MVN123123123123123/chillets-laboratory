@@ -1888,8 +1888,8 @@ blocked ones in this batch (plus `zephyr` from the earlier port).
 | F12 permissive | pending | needs SELinux policy, not just the LSM being compiled in |
 | F13 `timer fake` | pending | needs KernelSU present |
 | F14 QEMU | pass | every generic profile with a workspace `Image` passes every gate (table below), including the eight December 2026 Pixel profiles; s24fe and s25edge pass in their own shim runs, while s23 and s23fe stop at F11 as config-blocked; s26u is the only provenance exception, not a binary result |
-| F15 hardware | pass (OnePlus 13, Pixel 10a, Pixel 6a, Pixel 10 Pro) | CPH2653 on `2026-11-27`: first-attempt plant; the `resuid=0/0/0` recorded then predates the uid-2000 rule, so the device run needs one repeat with the current harness before it can be cited as proof. Stallion on `2026-11-28`: KernelSU Manager active in LKM jailbreak mode on `CP3A.261005.005`; no root-shell transcript was captured. Bluejay on `2026-12-04`: shared December `6.1.172` build, KernelSU-Next `v3.4.2 (33355-S)` working. Blazer on `2026-12-04`: December `6.12.81-…-4k` build, same manager result. The two December runs are manager screenshots only; no device has a 200-run reliability measurement. |
-| F16 app | defer | tables carry `verified in QEMU`, or `tested` where F15 ran (OnePlus 13, Pixel 10a, Pixel 6a, Pixel 10 Pro); other rows flip to `tested` only after their own hardware run |
+| F15 hardware | pass (OnePlus 13, Pixel 10a, Pixel 6a, Pixel 10 Pro, vivo X200 Pro mini) | CPH2653 on `2026-11-27`: first-attempt plant; the `resuid=0/0/0` recorded then predates the uid-2000 rule, so the device run needs one repeat with the current harness before it can be cited as proof. Stallion on `2026-11-28`: KernelSU Manager active in LKM jailbreak mode on `CP3A.261005.005`; no root-shell transcript was captured. Bluejay on `2026-12-04`: shared December `6.1.172` build, KernelSU-Next `v3.4.2 (33355-S)` working. Blazer on `2026-12-04`: December `6.12.81-…-4k` build, same manager result. PD2419 on `2026-12-20`: `6.6.127-…abogki558077879-4k`, KernelSU Manager `v3.3.2 (32767-7)` in jailbreak/LKM mode. The December and vivo runs are manager screenshots only; no device has a 200-run reliability measurement. |
+| F16 app | defer | tables carry `verified in QEMU`, or `tested` where F15 ran (OnePlus 13, Pixel 10a, Pixel 6a, Pixel 10 Pro, vivo X200 Pro mini); other rows flip to `tested` only after their own hardware run |
 
 ### F14 — QEMU mass run
 
@@ -3183,6 +3183,29 @@ chain and KernelSU late-load on the December builds (F15) but add no
 `resuid` line, no F12 permissive result and no reliability rate. The
 corresponding rows in `docs/supported-devices.md` are `tested`; the other
 devices sharing the same two kernels stay `verified in QEMU`.
+
+## vivo X200 Pro mini (PD2419), 6.6.127 — device gate (2026-12-20)
+
+First hardware run in the December vivo/OPPO batch, reported by the device
+owner as "first vivo run working":
+
+- kernel: `6.6.127-android15-8-g3b723d0e8507-abogki558077879-4k`, the
+  X200-family payload the bundled `6.6.127-…abogki558077879-4k` profile is
+  derived from;
+- fingerprint: `vivo/PD2419/PD2419:16/BP2A.250605.031.A3_V000L1/compiler261012170621:user/release-keys`.
+  The screenshot carries no OriginOS package string, so the
+  `16.1.13.1.W10.V000L1` in the port table is not re-confirmed here; the
+  kernel banner and the model are what this run pins down;
+- KernelSU Manager `v3.3.2 (32767-7)`, `Custom`: `Working [Jailbreak mode]`,
+  `LKM`, SELinux `Permissive`, seccomp `Filter`.
+
+`Working` is the manager's own `su -c id` result, so this is a device proof
+of the plant and of the late-load: no conf is selected unless its release and
+page size match the running kernel, so the profile that ran is the one in
+`conf/`. It is a manager screenshot, not a shell transcript — no `resuid`
+line, no 200-run rate — and `Permissive` is settable by any root shell, so
+the F12 row stays `pending`. Only the PD2419 row moves to `tested`; PD2415,
+PD2405 and PD2458 share the kernel but no run of their own.
 
 ## OPPO A6 Pro 5G (CPH2781), ColorOS 17.0.0.100(EX01) — 6.18.21-android17-5-o-ga78682d7ab51-4k
 
