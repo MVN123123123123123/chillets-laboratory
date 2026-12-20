@@ -6,6 +6,12 @@ running kernel release and userspace page size, and refuses to run when nothing
 matches. Detailed profile-matching rules are in
 [Installation](installation.md#exploit-binary-and-profiles).
 
+The tables below are the timer exploit (`cve-2026-98260`), which most devices
+here run. The merged binary also carries DirtyWrap (`cve-2026-145930`); its
+kernels and devices are in [DirtyWrap](#dirtywrap-cve-2026-145930) further
+down, because on every one of those builds the timer profile wins automatic
+selection.
+
 Status legend:
 
 | Status | Meaning |
@@ -621,6 +627,41 @@ unique to one vendor build. The app also matches `device_model`,
 | Meizu 22 | MEIZU 22 | 16 (SDK 36) | `BQ2A.251016.001-BP2A.250605.031.A3` | — | `6.6.66-android15-8-maybe-dirty-4k` | `conf/cve-2026-98260/dirty/6.6.66-android15-8-maybe-dirty-4k.conf` | untested |
 
 Both run Flyme 12.6.0.0A.
+
+## DirtyWrap (CVE-2026-145930)
+
+The merged binary carries a second exploit, the kTLS `sk_msg_clone()`
+page-cache write, with its own profiles in `conf/cve-2026-145930/`. Every
+kernel below **also** has a timer profile, and automatic selection runs the
+timer first, so on these builds DirtyWrap is only used after **Settings ->
+Exploit settings -> Change exploit -> Use DirtyWrap** (or a pinned profile).
+
+DirtyWrap takes no per-build addresses, so a profile only names the release
+and the `tls.ko` that banner accepts. QEMU evidence is `insmod tls.ko` = 0
+plus `setup` printing a non-zero `changed=` as uid 2000; the stage-1 chain
+after the write needs an Android userspace and has not run on any of these
+devices yet.
+
+| Kernel | KMI | Devices | Vendor build |
+|---|---|---|---|
+| `6.6.118-android15-8-g0908354dac1b-ab16143355-4k` | android15-6.6 | Xiaomi 15 (`dada` / 24129PN74C), Xiaomi 15T Pro (`klimt`) | `OS4.0.0.11.XOCMIXM`, `OS4.0.7.0.XOSEUXM` |
+| `6.6.118-android15-8-gb1422e39c313-abogki552867473-4k` | android15-6.6 | OPPO Reno17 Pro (PND110), Reno16 Pro (PMK110), Reno16 / Reno16t (PMM110) | `11.A.51`, `11.C.13`, `11.C.12` |
+| `6.6.118-android15-8-ge10635625ae9-abogki577807702-4k` | android15-6.6 | OPPO Reno17 (PYK110) | `PYK110_11.A.57` |
+| `6.6.118-android15-8-gec30016c2cfd-abogki573470180-4k` | android15-6.6 | OPPO Find X10 E (PNA110), Reno17 Pro (`11.A.54` and newer) | `PNA110_11.A.65`, `PND110_11.A.54` |
+| `6.12.30-android16-5-g6e872b4863d6-ab13847919-4k` | android16-6.12 | Redmi Note 15 Pro 4G (`charoite`) | `OS3.0.304.0.WPFMIXM` |
+| `6.12.58-android16-6-g0a092cc0037a-abogki521987229-4k` | android16-6.12 | vivo S60 Vitality Edition (PD2572) | `16.1.23.1.W10.V000L1` |
+| `6.12.58-android16-6-g690108013dcc-abogki576129896-4k` | android16-6.12 | iQOO 15R (PD2536) | `16.0.12.16.W10.V000L1` |
+| `6.12.58-android16-6-g925a103d123c-ab15898589-4k` | android16-6.12 | OPPO A7 Pro Max (PYC110) | `PYC110_11.A.34` |
+| `6.12.58-android16-6-gdd6fd5c98918-abogki543627742-4k` | android16-6.12 | vivo X300 FE (PD2527), vivo S50 Pro mini (PD2527), vivo Y600 Pro / Y600s Pro (PD2561 / V2527A / V2561A) | `16.0.19.14.W10.V000L1`, `16.1.16.2.W10.V000L1` |
+| `6.12.58-android16-6-o-g30e3d33e669d-4k` | android16-6.12 | OPPO A6 Pro Global / India (CPH2799) | `CPH2799_11.C.42` |
+
+Each profile path is `conf/cve-2026-145930/<kernel>.conf`.
+
+The device also needs `CONFIG_TLS` and that build's `tls.ko` from
+`system_dlkm`. A kernel that accepts the ULP but refuses `crypto_info` is a
+patched kernel, not a bad profile: `selfcheck` reports it as
+`tls_tx_rejected`, separately from `tls_ulp_missing` (module not loaded) and
+`selinux_denied`.
 
 ## Detailed notes
 
