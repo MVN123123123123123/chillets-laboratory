@@ -4175,3 +4175,18 @@ A06 geometry (21 objects of `0x180` per 8K block) a 40-record capture resolves
 records before `order=2` is the only candidate. A capture of 20-22 addresses
 from one 8K slab fits every candidate order equally, which is why confidence
 now means uniqueness and not merely "the alignment test passed".
+
+Full F14 re-run with this binary: 181 profiles, 86 pass, 73 have no factory
+Image in the workspace, 19 are the Samsung Knox/shim set that needs
+`--image`, and 3 fail a gate — all three were re-run with the pre-change
+binary from `b05b189` and fail identically, so none is a regression:
+
+| profile | this binary | `b05b189` binary |
+|---|---|---|
+| `6.1.145-android14-11-gafc16e033047` | `FAIL(panic)` | `FAIL(panic)` |
+| `6.1.145-android14-11-maybe-dirty-V2571A` | `FAIL(no-probe)` | `FAIL(no-probe)` |
+| `6.6.127-…abogki558056638-4k` | `FAIL(panic)` | `FAIL(panic)` |
+
+The two panics are `rb_erase` landing on an uncanonical pointer right after a
+zero-mode reaping, and `V2571A` is the wrong-Image harness pick documented
+earlier; all three also fail on either closed retry, so they are not flaky.
