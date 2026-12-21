@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Build the exploit binary: the timer endgame (CVE-2026-98260) and, when its
-# sources are present, the DirtyWrap endgame (CVE-2026-145930) in one static
-# aarch64 binary.
+# Build the exploit binary. The timer endgame (CVE-2026-98260) is built alone
+# by default; --with-dirtywrap adds the DirtyWrap endgame (CVE-2026-145930)
+# into the same static aarch64 binary.
 #
-#   scripts/build-timer.sh [--without-dirtywrap] [-o OUT] [extra clang flags]
+#   scripts/build-timer.sh [--with-dirtywrap|--without-dirtywrap] [-o OUT] [extra clang flags]
 #
 # Flags match the release workflow exactly (-O2, function/data sections,
 # --gc-sections, -g, -static, -pthread).  Any extra flags (for example the
@@ -15,11 +15,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NDK="${NDK:-${ANDROID_NDK_HOME:-/opt/android-sdk/ndk/29.0.14206865}}"
 CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang"
 OUT="$ROOT/timer"
-WITH_DW=1
+WITH_DW=0
 EXTRA=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --with-dirtywrap) WITH_DW=1; shift ;;
         --without-dirtywrap) WITH_DW=0; shift ;;
         -o) OUT="$2"; shift 2 ;;
         -*) EXTRA="$EXTRA $1"; shift ;;
@@ -63,7 +64,8 @@ else
         echo "note: p7a/dirtywrap/src is absent; building the timer endgame" \
              "only" >&2
     else
-        echo "note: --without-dirtywrap; building the timer endgame only" >&2
+        echo "note: DirtyWrap is off by default; building the timer endgame" \
+             "only (pass --with-dirtywrap to include it)" >&2
     fi
     DW_SRCS=""
     DEFINE=""

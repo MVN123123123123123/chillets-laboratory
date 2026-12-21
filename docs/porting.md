@@ -25,7 +25,10 @@ conf/cve-2026-98260/6.6.118-android15-8-g0908354dac1b-ab16143355-4k.conf
 The directory names the CVE the profile exploits. `conf/cve-2026-98260/` holds
 the POSIX CPU timer profiles this document is about; `conf/cve-2026-145930/`
 holds the kTLS (DirtyWrap) ones. Every profile carries an `exploit = "…"` key so
-the merged binary knows which endgame to run.
+the binary knows which endgame to run. DirtyWrap is switched off in this build
+(`ProfileRules.DIRTYWRAP_ENABLED`, and no `--with-dirtywrap`), so only the
+timer profiles are selected; a DirtyWrap profile is kept so it can be turned
+back on without re-deriving it.
 
 The app picks the profile at runtime by comparing `uname -r`, plus the page
 size when two builds share a release string. If nothing matches, it refuses to
@@ -904,10 +907,9 @@ on Android.
 The app accepts only binaries carrying `TIMER_PROTOCOL=4`
 (`TIMER_SAMSUNG=1` for Samsung-capable builds, and a `TIMER_EXPLOITS=` list)
 and always passes `--conf <profile> --protocol 4`. `--list-exploits` prints
-that list. The list is comma-separated, so a binary built with DirtyWrap
-carries both ids; `BinaryMarker` reads it, and a build whose marker it cannot
-read shows up as "the installed timer has no cve-2026-145930 endgame" whatever
-the profile says.
+that list. The default build carries `TIMER_EXPLOITS=cve-2026-98260`;
+`--with-dirtywrap` adds `,cve-2026-145930`. `BinaryMarker` reads the list, and
+the app refuses a profile whose exploit is not in it - or is switched off.
 
 The shell service can keep an older binary across an APK update. The beta
 channel force-refreshes the rolling asset; if a fix appears not to take effect,
@@ -966,11 +968,22 @@ tls_sha256   = "<sha256 of tls.ko>"
 ```
 
 What actually gates a port is `CONFIG_TLS`: the target must accept
-`setsockopt(TCP_ULP, "tls")`, and the `tls.ko` that gets `insmod`ed has to be
-the `system_dlkm` copy built for that exact banner (the kernel checks
-`vermagic` even on a signed module, hence the pin). Extract `system_dlkm` from
-the factory OTA for the build; a targeted module from a sibling build with the
-same banner works only when its `vermagic` line is byte-identical.
+`setsockopt(TCP_ULP, "tls")`, and something must have `insmod`ed a `tls.ko`
+that this Image accepts. The release string in `vermagic` is **not** what the
+kernel compares: with `CONFIG_MODVERSIONS` on, `same_magic()` skips the first
+token and only the flags tail is checked, so the real gate is the symbol-CRC
+set, i.e. the KMI. A `tls.ko` from another build of the same KMI loads and
+works (verified: a `6.6.118-…gec30016c2cfd` module on a `…gb1422e39c313`
+Image, and a `6.12.58-…g690108013dcc` module on a `…g0a092cc0037a` Image,
+both reach `ktls=ok` and `payload=1028 changed>0`). A module from another KMI
+does not: a `6.12.58` module on a `6.12.30` Image, and a `6.12` module on a
+`6.6` one, both fail `insmod` (rc=8) and end at `ktls=tls_ulp_missing`.
+
+So `tls_size`/`tls_sha256` record provenance, not a check anything performs:
+`dw_entry.c` parses `tls_vermagic` but only prints it, and the app only
+requires `tls_vermagic` to start with `release`. Prefer the build's own
+`system_dlkm` copy; a same-KMI sibling is an acceptable fallback when no vendor
+still serves the build.
 
 Because the profile is only those two inputs, `derive_conf.py --tls-ko`
 writes it mechanically from the Image and the module:
@@ -982,14 +995,18 @@ scripts/derive_conf.py --image Image --tls-ko tls.ko \
 ```
 
 It refuses the pair instead of emitting a plausible profile when the two do
-not belong together: another build's vermagic, a `.ko` that is not the `tls`
-module (every module in one `system_dlkm` shares the vermagic, so `zram.ko`
-would otherwise pass), or a file whose header cannot be read. `--boot-img`
-works in place of `--image`.
+not belong together: an Image whose embedded config has `CONFIG_TLS` unset
+(no kTLS ULP exists, so nothing can be loaded), a `.ko` whose vermagic release
+differs from the Image's (stricter than the kernel, which only enforces the
+KMI), a `.ko` that is not the `tls` module (every module in one `system_dlkm`
+shares the vermagic, so `zram.ko` would otherwise pass), or a file whose header
+cannot be read. `--boot-img` works in place of `--image`.
 
 There is nothing else to derive, so validation is: `insmod tls.ko` returns 0
-and the merged binary's own `setup` mode prints `payload=1028 changed=960` as
-uid 2000 in QEMU on that banner:
+and the merged binary's own `setup` mode reports a non-zero `changed=` as uid
+2000 in QEMU on that banner (`payload=1028 changed=960` with the busybox the
+harness copies in as the stand-in ELF; the exact count follows those bytes, so
+only `changed>0` is the gate):
 
 ```sh
 insmod tls.ko
@@ -1007,10 +1024,28 @@ scripts/qemu-dirtywrap.sh --image Image --tls-ko tls.ko \
 Both kernel-side inputs come from the same factory package. The Image is the
 boot image's kernel (page 4096, `kernel_size` at offset 8, then lz4/gzip); the
 module is `lib/modules/tls.ko` from that package's `system_dlkm` EROFS image
-(`fsck.erofs --extract=DIR system_dlkm.img`). Check them against the profile's
-`tls_size`/`tls_sha256` first: the kernel refuses a module with another
-vermagic, and the harness reports that as an `insmod` failure rather than
-pretending the write was tested.
+(`fsck.erofs --extract=DIR system_dlkm.img`). Take them from one package:
+a module from another KMI is rejected at `insmod`, and the harness reports
+that as an `insmod` failure rather than pretending the write was tested.
+
+`tls.ko` must already be resident when the exploit runs: nothing in the exploit
+loads it, and autoload cannot help (AOSP `init.rc` writes a newline to
+`/proc/sys/kernel/modprobe`, and `__tcp_ulp_find_autoload()` gates
+`request_module("tcp-ulp-tls")` behind `CAP_NET_ADMIN`, which uid 2000 lacks).
+The stock AVB boot does load it, through the vendor's own early-init service
+once `/system_dlkm` is mounted (`first_stage_mount` in the device fstab):
+
+- Qualcomm builds: `vendor/bin/system_dlkm_modprobe.sh`, run by
+  `exec_start gki.modprobe` in `init.qti.kernel.rc`.
+- MediaTek builds: `vendor/bin/init.insmod.sh`, run by `service insmod_sh` in
+  `init.mtkgki.rc`.
+
+Both read `/system_dlkm/lib/modules/*/modules.load` and `modprobe -a` every
+entry, and `tls.ko` is in that list, so on a stock boot the module is present;
+`ktls=tls_ulp_missing` from `selfcheck` means something removed or blocked it,
+not that the device lacks it. One caveat: both loaders `continue` (skipping the
+whole directory) if the *first* module in `modules.load` fails to load, and the
+Qualcomm one loads the rest in the background.
 
 The modes are `target`, `selfcheck`, `setup` and `restore`, and the harness
 asserts the outcome each one claims. `setup` must print a non-zero `changed=`;
@@ -1051,7 +1086,10 @@ to splice into at all.
 An automatic run tries the timer profile first, so on a banner that has one a
 DirtyWrap profile is only chosen after **Settings -> Exploit settings ->
 Change exploit -> Use DirtyWrap**. That choice narrows automatic selection to
-`conf/cve-2026-145930/`; a pinned profile still names its own file.
+`conf/cve-2026-145930/`; a pinned profile still names its own file. Neither is
+offered while DirtyWrap is switched off, so to run these gates turn it back on
+first: `ProfileRules.DIRTYWRAP_ENABLED = true` and a
+`scripts/build-timer.sh --with-dirtywrap` binary.
 
 Stage 1 (netd re-exec, root shell, SELinux, KernelSU) has no analogue in the
 timer gates and only runs on a device with an Android userspace. The merged

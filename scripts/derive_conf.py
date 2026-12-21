@@ -39,8 +39,11 @@ profile's banner, page size, KMI and module pin:
   python3 derive_conf.py --image Image --tls-ko tls.ko \\
     --device "Redmi Note 15 Pro 4G" --output conf/cve-2026-145930/<banner>.conf
 
-It refuses the pair when the module's `vermagic` does not belong to the Image,
-because the kernel would refuse that module at `insmod` time on a phone.
+It refuses the pair when the module's `vermagic` release does not match the
+Image's. That is stricter than the kernel, which only enforces the KMI: with
+`CONFIG_MODVERSIONS` on, `same_magic()` skips the release token, so a module
+from a sibling build of the same KMI loads fine. Demanding the matching release
+keeps every shipped profile pinned to the build it was validated against.
 """
 
 import argparse
@@ -1195,6 +1198,50 @@ def get_page_size(image_path):
     return 4096
 
 
+def image_bytes(image_path):
+    """The decompressed Image, so callers can read its embedded config."""
+    data = Path(image_path).read_bytes()
+    if data[:4] == b'\x02\x21\x4c\x18' or data[4:8] == b'\x02\x21\x4c\x18':
+        result = subprocess.run(['lz4', '-dc'], input=data, capture_output=True)
+        return result.stdout if result.returncode == 0 else data
+    if data[:2] == b'\x1f\x8b':
+        try:
+            return gzip.decompress(data)
+        except OSError:
+            return data
+    return data
+
+
+def image_has_tls(image_path):
+    """
+    Whether CONFIG_TLS is built in, read from the embedded IKCONFIG blob.
+
+    The exploit's whole primitive is putting a socket into the kTLS ULP, so a
+    kernel without CONFIG_TLS cannot run DirtyWrap and no tls.ko can be loaded
+    onto it. A build can flip this between releases of the same device
+    (charoite did: OS3.0.304.0 has CONFIG_TLS=m, OS4.0.9.0 has it not set), so
+    it is checked per Image rather than trusted from the device.
+
+    Returns True/False, or None when the Image carries no IKCONFIG to read.
+    """
+    data = image_bytes(image_path)
+    start = data.find(b'IKCFG_ST')
+    if start < 0:
+        return None
+    blob = data[start + 8:]
+    end = blob.find(b'IKCFG_ED')
+    if end < 0:
+        return None
+    try:
+        config = gzip.decompress(blob[:end]).decode('utf-8', 'replace')
+    except OSError:
+        return None
+    for line in config.splitlines():
+        if line.startswith('CONFIG_TLS='):
+            return line.split('=', 1)[1] in ('y', 'm')
+    return False
+
+
 def ksu_kmi_for(release):
     """android<API>-<kernel major.minor>, the string ksud reads."""
     android = re.search(r'-android(\d+)-', release)
@@ -1242,7 +1289,8 @@ def module_name(ko_path):
     A module with a matching vermagic is not automatically the right one: every
     module in a given system_dlkm carries that build's vermagic, so a zram.ko
     from the same package would otherwise satisfy the pin while providing no
-    kTLS ULP at all.
+    kTLS ULP at all. It also reads the exported symbol names, not
+    /proc/modules: the binary never checks runtime residency.
     """
     modinfo = shutil.which('modinfo')
     if modinfo:
@@ -1280,9 +1328,9 @@ def derive_dirtywrap(args):
     There is nothing to disassemble: DirtyWrap parses the target ELF's entry
     offset at runtime and writes into the page cache, so a profile only names
     the kernel and the module. That makes the two inputs themselves the whole
-    derivation, and the pair is only valid together - a .ko whose vermagic does
-    not belong to this Image will be refused by the running kernel no matter
-    what the conf says.
+    derivation. The pair is not valid together across KMIs - a .ko built for a
+    different KMI is refused at insmod - so the release check here is a
+    stricter net than the kernel's own.
     """
     print(f"\n=== Deriving DirtyWrap conf for "
           f"{args.device or args.device_model or 'unknown device'} ===\n")
@@ -1307,6 +1355,21 @@ def derive_dirtywrap(args):
     if page_size not in (4096, 16384, 65536):
         raise DeriveError(f"implausible page size {page_size} for {args.image}")
     print(f"[+] release={release}  page_size={page_size}")
+
+    # The module is only useful if the kernel can register a kTLS ULP at all.
+    # A build without CONFIG_TLS has no tcp_ulp framework to attach to, so the
+    # profile would parse and then fail on the phone at the first setsockopt.
+    has_tls = image_has_tls(args.image)
+    if has_tls is False:
+        raise DeriveError(
+            f"{args.image} (release '{release}') has CONFIG_TLS unset: this "
+            f"kernel cannot run DirtyWrap and no tls.ko will load onto it. "
+            f"Check the Image against the build you meant to port")
+    if has_tls is None:
+        print("[!] no IKCONFIG in the Image; CONFIG_TLS not verified",
+              file=sys.stderr)
+    else:
+        print("[+] CONFIG_TLS is set in the Image")
 
     ko = Path(args.tls_ko)
     name = module_name(ko)
@@ -1394,8 +1457,9 @@ def write_dirtywrap_conf(conf, output_path, device_name):
     lines.append(f'page_size = {conf["page_size"]}')
     lines.append('')
     lines.append('# kTLS is what DirtyWrap wraps: the module has to load on this')
-    lines.append('# exact build. The kernel checks vermagic even on a signed module,')
-    lines.append('# so the string and the bytes are pinned to the system_dlkm copy.')
+    lines.append('# kernel. What it enforces is the KMI symbol set, not the release')
+    lines.append('# string in vermagic, so the bytes pin the system_dlkm copy that')
+    lines.append('# was validated; a sibling build of the same KMI works.')
     lines.append(f'tls_module = "{text(conf["tls_module"], "tls module")}"')
     lines.append(f'tls_vermagic = "{text(conf["tls_vermagic"], "vermagic")}"')
     lines.append(f'tls_size = {conf["tls_size"]}')
@@ -2038,8 +2102,8 @@ def main():
               f"--tls-ko <the same tls.ko> \\")
         print(f"            --conf {output} --busybox <aarch64 busybox> "
               f"--mode setup")
-        print("  the setup mode must print 'payload=1028 changed=960'; "
-              "'restore' must verify")
+        print("  the setup mode must report changed>0 (e.g. 'payload=1028 "
+              "changed=960'); 'restore' must verify")
         print("  full stage 1 (netd re-exec, root shell, SELinux, KernelSU) "
               "is device-only")
         return 0

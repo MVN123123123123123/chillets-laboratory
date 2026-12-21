@@ -209,6 +209,18 @@ final class ProfileRules {
     static final String EXPLOIT_DIRTYWRAP = "cve-2026-145930";
 
     /**
+     * Kill-switch for DirtyWrap. False keeps the app and binary from selecting
+     * or running it; flip to true and rebuild the binary with
+     * --with-dirtywrap to restore the merged behaviour.
+     */
+    static final boolean DIRTYWRAP_ENABLED = false;
+
+    /** True when {@code exploit} may be selected and run. */
+    static boolean exploitEnabled(String exploit) {
+        return !EXPLOIT_DIRTYWRAP.equals(exploit) || DIRTYWRAP_ENABLED;
+    }
+
+    /**
      * Validates a profile the app is about to push, mirroring the checks the
      * binary performs at load time: conf_defaults(), then the conf, then the
      * "must be non-zero" list. Returns a human-readable problem, or null when
@@ -386,7 +398,10 @@ final class ProfileRules {
      * choice can never select a profile the binary cannot run.
      */
     static boolean exploitAllowed(String choice, String exploit) {
-        return isBlank(choice) || choice.equals(exploit);
+        if (!exploitEnabled(exploit)) {
+            return false;
+        }
+        return isBlank(choice) || (exploitEnabled(choice) && choice.equals(exploit));
     }
 
     /** This conf does not match the running kernel; automatic skips it. */

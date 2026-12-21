@@ -694,15 +694,18 @@ size in `load_conf()`, so a pick that cannot load fails there. That, plus
 **Import profile**, means a conf change or a new port no longer needs an APK
 rebuild to be tried.
 
-One merged binary carries both endgames, so a banner that has both a timer and
-a DirtyWrap profile runs the timer one automatically. **Settings -> Exploit
-settings -> Change exploit** narrows automatic selection to one exploit
-(`cve-2026-98260` timer or `cve-2026-145930` DirtyWrap); **automatic** restores
-the timer-first fallback. The choice is a preference, not a pin — a pinned
-profile still names its own file. The picker clears a pin of the other exploit
-so the choice is visibly honoured. `UserService.findAutomatic()` applies it
-through `ProfileRules.exploitAllowed()`, and the app pushes it to the shell
-service with the pin because the service cannot read app preferences.
+A `--with-dirtywrap` build carries both endgames, so a banner that has both a
+timer and a DirtyWrap profile runs the timer one automatically. **Settings ->
+Exploit settings -> Change exploit** narrows automatic selection to one
+exploit (`cve-2026-98260` timer or `cve-2026-145930` DirtyWrap); **automatic**
+restores the timer-first fallback. The choice is a preference, not a pin — a
+pinned profile still names its own file. The picker clears a pin of the other
+exploit so the choice is visibly honoured. `UserService.findAutomatic()`
+applies it through `ProfileRules.exploitAllowed()`, and the app pushes it to
+the shell service with the pin because the service cannot read app
+preferences. DirtyWrap is off by default: `ProfileRules.DIRTYWRAP_ENABLED`
+false removes it from the list, the import path, the pin setter and automatic
+selection, and the binary refuses it as well.
 
 `pcp_free`: set `1` when the kernel frees the order-1 slab through the PCP
 lists (no `mm_page_free` events); the reclaim then gates on `/proc/slabinfo`
@@ -916,8 +919,9 @@ boot it via `mass.py --image`, and keep the factory artifacts unmodified.
 
 The timer gates above do not exercise DirtyWrap: it needs a loaded kTLS ULP,
 and `tls.ko` is a module on every kernel here (none of the factory Images has
-`CONFIG_TLS=y`). `scripts/qemu-dirtywrap.sh` boots one Image with the module
-for its exact banner, drops to uid 2000 and runs one mode:
+`CONFIG_TLS=y`). DirtyWrap is off by default, so build with
+`--with-dirtywrap` first. `scripts/qemu-dirtywrap.sh` boots one Image with the
+module for its exact banner, drops to uid 2000 and runs one mode:
 
 ```sh
 scripts/qemu-dirtywrap.sh --image Image --tls-ko tls.ko \
@@ -958,10 +962,12 @@ Runtime contract:
   attempts.
 
 Build: `NDK=/opt/android-sdk/ndk/29.0.14206865 scripts/build-timer.sh -o timer`
-compiles both endgames (`--without-dirtywrap` builds the timer one only) and
+compiles the timer endgame by default (`--with-dirtywrap` adds DirtyWrap) and
 links `p7a/dispatch.c` as the single `main`; it also takes the two
 `-fdebug-compilation-dir` / `-fdebug-prefix-map` flags for the exact CI
-bytes (see `AGENTS.md`). The build runs `p7a/dirtywrap/test/dw_geometry_test.c`
+bytes (see `AGENTS.md`). With DirtyWrap off the host test below is skipped and
+the binary's marker is `TIMER_EXPLOITS=cve-2026-98260` alone. When it is built
+in, the build runs `p7a/dirtywrap/test/dw_geometry_test.c`
 on the host (`cc`, no device, skipped when no host compiler exists) and fails
 if it does not pass: it covers record geometry, the PC-relative relocation
 filter, branch range encoding, the bounds-checked ELF planner, and a golden
@@ -969,16 +975,16 @@ table pinning the hook/cave offsets the chain was verified with, so a planner
 change that would move a hook on a device is caught here. A host smoke build
 (`aarch64-linux-gnu-gcc -static -O2 -pthread p7a/timer_p7a.c -o timer`) checks
 the timer C code but is not the Android binary. The shipped binary must carry
-`TIMER_PROTOCOL=4`, `TIMER_EXPLOITS=cve-2026-98260,cve-2026-145930` (whatever
-it was actually built with) and `TIMER_SAMSUNG=1`: the app scans for them
-before picking a profile and starts the binary as
+`TIMER_PROTOCOL=4`, `TIMER_SAMSUNG=1` and a `TIMER_EXPLOITS=` list matching
+what was built (`TIMER_EXPLOITS=cve-2026-98260` by default): the app scans for
+them before picking a profile and starts the binary as
 `timer --conf <path> --protocol 4 [--samsung] <mode>`. The `TIMER_EXPLOITS=`
 value is a **comma-separated list**, and `BinaryMarker` is its only reader
 (`tools/selftest` drives it against the real binary): a scan that stops at the
-first comma reports a merged build as timer-only, which the UI shows as "the
-installed timer has no cve-2026-145930 endgame" however often the binary is
-reinstalled. Treat that message as a truncating marker read, not a stale asset,
-unless the staged binary's own `strings` output disagrees. The dispatcher reads
+first comma reports a merged build as timer-only. DirtyWrap is additionally
+gated by `ProfileRules.DIRTYWRAP_ENABLED` in the app, so a merged binary with
+the switch off still runs the timer only and shows DirtyWrap profiles as
+unavailable. The dispatcher reads
 the conf's `exploit` key to choose the loader; without `--conf`, or with a
 lower protocol, the loader refuses with `OLD_APP_DETECTED` /
 `TIMER_PROTOCOL=4` instead of planting. A stale binary with a current marker

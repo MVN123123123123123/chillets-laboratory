@@ -307,16 +307,24 @@ public final class ProfileRulesTest {
                             "V2436A", "17", 37,
                             ProfileRules.EXPLOIT_TIMER)
                             .equals("cve-2026-98260/a-generic.conf"));
-            check("choosing DirtyWrap skips every timer profile",
-                    winner(tmp, "6.1.162-android14-11", 4096, false,
-                            "V2436A", "17", 37,
-                            ProfileRules.EXPLOIT_DIRTYWRAP)
-                            .equals(ProfileRules.EXPLOIT_DIRTYWRAP
-                                    + "/f-dw.conf"));
+            check("a DirtyWrap choice matches nothing while the exploit is off",
+                    ProfileRules.exploitEnabled(ProfileRules.EXPLOIT_DIRTYWRAP)
+                            ? winner(tmp, "6.1.162-android14-11", 4096, false,
+                                    "V2436A", "17", 37,
+                                    ProfileRules.EXPLOIT_DIRTYWRAP)
+                                    .equals(ProfileRules.EXPLOIT_DIRTYWRAP
+                                            + "/f-dw.conf")
+                            : winner(tmp, "6.1.162-android14-11", 4096, false,
+                                    "V2436A", "17", 37,
+                                    ProfileRules.EXPLOIT_DIRTYWRAP) == null);
             check("a DirtyWrap choice finds nothing when no DirtyWrap profile matches",
                     winner(tmp, "9.9.9-nothing-else", 4096, false,
                             "V2436A", "17", 37,
                             ProfileRules.EXPLOIT_DIRTYWRAP) == null);
+            check("automatic selection never falls back to a switched-off exploit",
+                    ProfileRules.DIRTYWRAP_ENABLED
+                            || winner(tmp, "9.9.9-nothing-else", 4096, false,
+                                    "V2436A", "17", 37) == null);
             confs.addAll(List.of("a-generic.conf", "b-dirty.conf",
                     "c-samsung-pinned.conf", "d-samsung-fallback.conf"));
             check("the ranking fixture is complete", confs.size() == 4);
@@ -576,16 +584,23 @@ public final class ProfileRulesTest {
      * single key list would reject every profile of the other exploit.
      */
     private static void exploits() {
-        check("no choice allows every exploit",
+        check("the switch alone decides whether DirtyWrap may run",
+                ProfileRules.exploitEnabled(ProfileRules.EXPLOIT_DIRTYWRAP)
+                        == ProfileRules.DIRTYWRAP_ENABLED);
+        check("the timer exploit is always enabled",
+                ProfileRules.exploitEnabled(ProfileRules.EXPLOIT_TIMER));
+        check("no choice allows the timer exploit",
                 ProfileRules.exploitAllowed(null, ProfileRules.EXPLOIT_TIMER)
                         && ProfileRules.exploitAllowed("",
-                                ProfileRules.EXPLOIT_DIRTYWRAP));
-        check("a choice allows only its own exploit",
-                ProfileRules.exploitAllowed(ProfileRules.EXPLOIT_DIRTYWRAP,
-                        ProfileRules.EXPLOIT_DIRTYWRAP)
-                        && !ProfileRules.exploitAllowed(
-                                ProfileRules.EXPLOIT_DIRTYWRAP,
                                 ProfileRules.EXPLOIT_TIMER));
+        check("a switched-off exploit is never allowed",
+                ProfileRules.exploitAllowed(null,
+                        ProfileRules.EXPLOIT_DIRTYWRAP)
+                        == ProfileRules.DIRTYWRAP_ENABLED
+                        && ProfileRules.exploitAllowed(
+                                ProfileRules.EXPLOIT_DIRTYWRAP,
+                                ProfileRules.EXPLOIT_DIRTYWRAP)
+                        == ProfileRules.DIRTYWRAP_ENABLED);
         check("a timer choice excludes DirtyWrap",
                 !ProfileRules.exploitAllowed(ProfileRules.EXPLOIT_TIMER,
                         ProfileRules.EXPLOIT_DIRTYWRAP));

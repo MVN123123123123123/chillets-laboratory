@@ -104,6 +104,10 @@ final class ImportedProfile {
         if (invalid != null) {
             return invalid;
         }
+        String exploit = ProfileRules.fieldsFromText(text).get("exploit");
+        if (!ProfileRules.exploitEnabled(exploit)) {
+            return exploit + " is switched off in this build";
+        }
         try {
             File dest = file(context);
             File parent = dest.getParentFile();
@@ -141,6 +145,10 @@ final class ImportedProfile {
             return null;
         }
         if (ProfileRules.validate(ProfileRules.fieldsFromText(text)) != null) {
+            return null;
+        }
+        if (!ProfileRules.exploitEnabled(
+                ProfileRules.fieldsFromText(text).get("exploit"))) {
             return null;
         }
         try {

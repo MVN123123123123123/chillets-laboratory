@@ -81,7 +81,8 @@ public class UserService extends IUserService.Stub {
      * Tie-break between exploits that both match a kernel, most preferred
      * first. The timer exploit comes first because it is the one with a proven
      * endgame on the most builds; DirtyWrap still wins for any kernel that has
-     * no timer profile, and a pinned profile always wins over both.
+     * no timer profile, and a pinned profile always wins over both. An exploit
+     * switched off in {@link ProfileRules#exploitEnabled} is never a candidate.
      */
     private static final String[] EXPLOIT_PREFERENCE = {
             ProfileRules.EXPLOIT_TIMER, ProfileRules.EXPLOIT_DIRTYWRAP };
@@ -295,6 +296,12 @@ public class UserService extends IUserService.Stub {
             Log.w(TAG, "refusing profile override " + clean + ": " + problem);
             return;
         }
+        String exploit = ProfileRules.readFields(resolveProfile(clean)).get("exploit");
+        if (!ProfileRules.exploitEnabled(exploit)) {
+            Log.w(TAG, "refusing profile override " + clean + ": "
+                    + exploit + " is switched off in this build");
+            return;
+        }
         profileOverride = clean;
         Log.i(TAG, "profile override=" + clean);
     }
@@ -322,6 +329,10 @@ public class UserService extends IUserService.Stub {
         }
         if (!known) {
             Log.w(TAG, "refusing exploit choice " + clean + ": no such conf directory");
+            return;
+        }
+        if (!ProfileRules.exploitEnabled(clean)) {
+            Log.w(TAG, "refusing exploit choice " + clean + ": switched off");
             return;
         }
         exploitChoice = clean;
@@ -368,6 +379,10 @@ public class UserService extends IUserService.Stub {
         String invalid = ProfileRules.validate(ProfileRules.fieldsFromText(text));
         if (invalid != null) {
             return "refused: " + invalid;
+        }
+        String exploit = ProfileRules.fieldsFromText(text).get("exploit");
+        if (!ProfileRules.exploitEnabled(exploit)) {
+            return "refused: " + exploit + " is switched off in this build";
         }
         File dir = new File(PUSHED_CONF_DIR);
         if (!dir.isDirectory() && !dir.mkdirs()) {
@@ -1136,6 +1151,14 @@ public class UserService extends IUserService.Stub {
             /* A profile that names no exploit is a timer one by definition. */
             return true;
         }
+        /*
+         * The kill-switch is checked before the binary probe: a build made
+         * with --with-dirtywrap still carries the endgame, but the app must
+         * not hand it a profile while DirtyWrap is switched off.
+         */
+        if (!ProfileRules.exploitEnabled(exploit)) {
+            return false;
+        }
         if (binaryExploits == null) {
             binaryExploits = readExploitList();
         }
@@ -1216,8 +1239,12 @@ public class UserService extends IUserService.Stub {
                  * A pin cannot make the binary able to run an exploit it was
                  * not built with, so such a pin is dropped like a missing file
                  * rather than handed to a loader that would misread its keys.
+                 * An exploit switched off in the app is refused the same way.
                  */
-                if (!binaryHasExploit(fields.get("exploit"))) {
+                if (!ProfileRules.exploitEnabled(fields.get("exploit"))) {
+                    problem = fields.get("exploit")
+                            + " is switched off in this build";
+                } else if (!binaryHasExploit(fields.get("exploit"))) {
                     problem = "the installed timer has no "
                             + fields.get("exploit") + " endgame";
                 }
@@ -1475,6 +1502,9 @@ public class UserService extends IUserService.Stub {
         String automatic = automaticConf == null
                 ? null : relativeConfName(automaticConf);
         for (File exploit : listExploitDirs()) {
+            if (!ProfileRules.exploitEnabled(exploit.getName())) {
+                continue;
+            }
             String group = exploit.getName();
             addProfileJson(out, exploit, group + "/", "generic",
                     automatic, release, pageSize);
@@ -1515,6 +1545,15 @@ public class UserService extends IUserService.Stub {
                                 String runningRelease, long runningPageSize) {
         for (File f : listConfFiles(dir)) {
             Map<String, String> fields = readConfFields(f);
+            /*
+             * A profile for an exploit switched off in the app is not listed
+             * at all: it could not be pinned or run, so showing it would only
+             * offer a choice the service refuses. Published directories are
+             * filtered the same way before they are scanned.
+             */
+            if (!ProfileRules.exploitEnabled(fields.get("exploit"))) {
+                continue;
+            }
             try {
                 JSONObject o = new JSONObject();
                 o.put("name", prefix + f.getName());

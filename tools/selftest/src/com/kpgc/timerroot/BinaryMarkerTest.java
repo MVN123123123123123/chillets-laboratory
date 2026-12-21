@@ -151,14 +151,15 @@ public final class BinaryMarkerTest {
         check("the repo binary names the timer endgame",
                 BinaryMarker.exploits(list).contains(ProfileRules.EXPLOIT_TIMER), true);
         /*
-         * This is the assertion the user's bug report reduces to. It fails on
-         * any build whose marker the parser truncates, which is what a
-         * timer-only build also looks like - so it has to be this direction
-         * only, and the timer check above keeps it meaningful.
+         * What the binary advertises is only half the answer: the app's
+         * kill-switch decides whether a DirtyWrap profile may be handed over at
+         * all, so a merged build stays usable for the timer while the switch is
+         * off. This asserts the two agree instead of pinning the binary's list.
          */
-        check("the repo binary names the DirtyWrap endgame",
-                BinaryMarker.exploits(list).contains(ProfileRules.EXPLOIT_DIRTYWRAP),
-                true);
+        check("DirtyWrap is selectable exactly when the switch is on",
+                ProfileRules.exploitAllowed(ProfileRules.EXPLOIT_DIRTYWRAP,
+                        ProfileRules.EXPLOIT_DIRTYWRAP),
+                ProfileRules.DIRTYWRAP_ENABLED);
 
         if (!appProtocol.isEmpty()) {
             boolean protocol;
@@ -169,10 +170,12 @@ public final class BinaryMarkerTest {
                     protocol, true);
         }
 
-        /* The user-visible consequence: the DirtyWrap confs become selectable. */
+        /* The user-visible consequence: DirtyWrap is selectable only while the
+         * app's switch (and the binary's marker) both say so. */
         check("a DirtyWrap profile is supported by this binary",
-                BinaryMarker.exploits(list).contains(ProfileRules.EXPLOIT_DIRTYWRAP),
-                true);
+                BinaryMarker.exploits(list).contains(ProfileRules.EXPLOIT_DIRTYWRAP)
+                        && ProfileRules.DIRTYWRAP_ENABLED,
+                ProfileRules.DIRTYWRAP_ENABLED);
     }
 
     private static void check(String what, Object got, Object want) {

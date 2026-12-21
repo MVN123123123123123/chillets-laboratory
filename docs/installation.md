@@ -176,14 +176,20 @@ runtime:
 - `conf/cve-2026-145930/` — DirtyWrap, the kTLS page-cache write. It needs a
   kernel with `CONFIG_TLS` and the matching `tls.ko` on the device.
 
-The merged binary carries both. Automatic selection tries the timer profiles
-first and falls back to DirtyWrap for a kernel with no timer profile, so a
-banner that has both always runs the timer. **Settings -> Exploit settings ->
-Change exploit** names one exploit explicitly and narrows automatic selection
-to its directory; **Choose automatically** restores the default order. The
-choice is a preference, not a pin: a pinned profile under **Kernel profile**
-still names its own file and wins. Picking an exploit clears a pin that
-belongs to the other one, so the pick is not silently ignored.
+DirtyWrap is switched off in this build: `ProfileRules.DIRTYWRAP_ENABLED` is
+false, so the app never selects, pins, imports or lists a DirtyWrap profile,
+and the binary (built without `--with-dirtywrap`) refuses one it is handed.
+Timer profiles are unaffected. Turning it back on is that one constant plus
+`scripts/build-timer.sh --with-dirtywrap`.
+
+With both switched on, automatic selection tries the timer profiles first and
+falls back to DirtyWrap for a kernel with no timer profile. **Settings ->
+Exploit settings -> Change exploit** names one exploit explicitly and narrows
+automatic selection to its directory; **Choose automatically** restores the
+default order. The choice is a preference, not a pin: a pinned profile under
+**Kernel profile** still names its own file and wins. Picking an exploit
+clears a pin that belongs to the other one, so the pick is not silently
+ignored.
 
 `UserService` extracts the confs, chooses the first match, and runs:
 
@@ -307,11 +313,11 @@ auto-root/restart decisions. **Copy** puts the buffer on the clipboard;
 - **Download exploit** — fetch the latest release binary and install it with
   the confs. A byte-identical download is left in place instead of replacing
   the installed copy.
-- **Change exploit** — one merged binary carries both endgames. Choose
-  **timer** (`cve-2026-98260`) or **DirtyWrap** (`cve-2026-145930`) to narrow
-  automatic profile selection to that exploit, or **automatic** to restore the
-  default (timer first, DirtyWrap as fallback). A pinned profile still decides
-  the endgame; picking an exploit clears a pin that belongs to the other one.
+- **Change exploit** — DirtyWrap is switched off in this build, so the dialog
+  offers only **timer** (`cve-2026-98260`) and **automatic**. With the switch
+  on, both endgames are offered and the pick narrows automatic profile
+  selection to that exploit. A pinned profile still decides the endgame;
+  picking an exploit clears a pin that belongs to the other one.
   The same dialog installs a binary from a file or URL.
 - **Binary backups** — the ten newest distinct replaced binaries, with their
   time, size and SHA-256. **Restore** switches back to one of them and saves
@@ -331,8 +337,9 @@ profiles are published.
 
 - **Choose profile** — pick the profile the exploit uses instead of letting
   `uname -r` decide. The list is grouped into Dirty kernels, Samsung and one
-  group per CVE (`cve-2026-98260` is the timer exploit, `cve-2026-145930` the
-  kTLS one), with each profile's device label, release banner, page size and
+  group per CVE (`cve-2026-98260` is the timer exploit; the DirtyWrap group
+  appears only when `ProfileRules.DIRTYWRAP_ENABLED` is on), with each
+  profile's device label, release banner, page size and
   identity pin. The pinned profile is highlighted and every group header
   carries a count; the automatic choice is tagged. A pin overrides the mode and
   the device checks, so every profile is selectable: differences are written to

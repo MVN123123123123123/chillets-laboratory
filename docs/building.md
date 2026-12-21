@@ -21,6 +21,11 @@ built with the NDK. For installing the finished artifacts see
 
 ## Build the exploit binary
 
+DirtyWrap (CVE-2026-145930) is off by default: the build produces the timer
+endgame alone, and `p7a/dispatch.c` refuses a DirtyWrap profile. Pass
+`--with-dirtywrap` to compile it in again, together with
+`ProfileRules.DIRTYWRAP_ENABLED = true` in the app.
+
 The binary is one program with several endgames. A profile's `exploit` key
 selects which one runs, so a build compiles every endgame's sources and links
 them behind `p7a/dispatch.c`:
@@ -29,8 +34,9 @@ them behind `p7a/dispatch.c`:
 NDK=/opt/android-sdk/ndk/29.0.14206865 scripts/build-timer.sh -o timer
 ```
 
-`--without-dirtywrap` builds the timer endgame alone (what a source tree
-without `p7a/dirtywrap/` gets). Extra clang flags are passed straight through.
+`--with-dirtywrap` adds the DirtyWrap endgame; without it, or without
+`p7a/dirtywrap/`, only the timer one is built. Extra clang flags are passed
+straight through.
 The script compiles the timer source with `-Dmain=timer_main`, the DirtyWrap
 sources with `-Dmain=exp_dw_main`, and links `p7a/dispatch.c` as the only
 `main`, so an unchanged exploit stays byte-for-byte the code it was.
@@ -43,7 +49,7 @@ The release workflow sanity-checks the result before shipping it:
 ```bash
 file timer
 strings timer | grep -c 'target=lynx'                        # must be >= 1
-strings timer | grep -c 'TIMER_EXPLOITS=cve-2026-98260,cve-2026-145930'
+strings timer | grep -c 'TIMER_EXPLOITS=cve-2026-98260$'     # timer only
 strings timer | grep -c 'TIMER_PROTOCOL=4'                   # the app's gate
 stat -c %s timer                                             # > 100000 bytes
 ```
@@ -72,9 +78,10 @@ Check any build with `readelf --debug-dump=info timer | grep -m1 DW_AT_name`
 (it must say `p7a/timer_p7a.c`) and `readelf -p .comment` (clang and LLD 21.0.0
 from NDK 29.0.14206865). A source tree that differs at all, including a
 one-line fix, obviously produces a different hash — that is the point of
-recording the hash next to every transcript. The binary's hash covers the
-DirtyWrap endgame too, so a change under `p7a/dirtywrap/` changes it even when
-the timer source did not.
+recording the hash next to every transcript. With `--with-dirtywrap` the hash
+covers the DirtyWrap endgame too, so a change under `p7a/dirtywrap/` changes it
+even when the timer source did not; the default timer-only build ignores that
+directory.
 
 ### Install at runtime
 
@@ -192,8 +199,9 @@ change is needed. The profile must be derived from the exact factory
 `boot.img`/`vendor_boot.img`.
 
 The directory names the exploit: `conf/cve-2026-98260/` holds the POSIX CPU
-timer profiles, `conf/cve-2026-145930/` the DirtyWrap ones. One merged binary
-runs whichever exploit a conf names, and the app groups the picker by CVE.
+timer profiles, `conf/cve-2026-145930/` the DirtyWrap ones (used only when
+DirtyWrap is switched back on). A binary built with `--with-dirtywrap` runs
+whichever exploit a conf names, and the app groups the picker by CVE.
 
 A profile whose kernel lacks `CONFIG_POSIX_CPU_TIMERS_TASK_WORK` does not go
 here: put it in `conf/cve-2026-98260/unsupported/`, which is excluded from the

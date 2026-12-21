@@ -239,17 +239,26 @@ final class AutoRoot {
      * The exploit the user chose in Settings, as its CVE id, or null for
      * automatic selection. The choice narrows which conf directories a run may
      * use; it never overrides a pinned profile, because a pin already names one
-     * exact file (and with it that file's exploit).
+     * exact file (and with it that file's exploit). An exploit switched off in
+     * {@link ProfileRules#exploitEnabled} reads as no choice at all.
      */
     static String exploitChoice(Context context) {
         String id = prefs(context).getString(KEY_EXPLOIT_CHOICE, null);
-        return id == null || id.isEmpty() ? null : id;
+        if (id == null || id.isEmpty()) {
+            return null;
+        }
+        /*
+         * A choice stored before DirtyWrap was switched off must not survive
+         * it: returning null falls back to automatic selection, which applies
+         * the same switch and stays on the timer.
+         */
+        return ProfileRules.exploitEnabled(id) ? id : null;
     }
 
     /** Stores an explicit exploit, or clears the choice when {@code id} is null. */
     static void setExploitChoice(Context context, String id) {
         android.content.SharedPreferences.Editor edit = prefs(context).edit();
-        if (id == null || id.isEmpty()) {
+        if (id == null || id.isEmpty() || !ProfileRules.exploitEnabled(id)) {
             edit.remove(KEY_EXPLOIT_CHOICE);
         } else {
             edit.putString(KEY_EXPLOIT_CHOICE, id);

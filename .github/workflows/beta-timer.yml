@@ -146,16 +146,18 @@ jobs:
           set -euo pipefail
           CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/${TARGET}-clang"
           test -x "$CC"
-          # One binary, one CLI, several endgames: scripts/build-timer.sh
-          # compiles p7a/timer_p7a.c and p7a/dirtywrap/ and links dispatch.c,
-          # which routes on a profile's own "exploit" key.
+          # DirtyWrap is switched off: the script builds the timer endgame
+          # alone unless it is given --with-dirtywrap, and p7a/dispatch.c then
+          # refuses a DirtyWrap profile instead of loading it.
           NDK="$NDK" scripts/build-timer.sh -o timer \
             -fdebug-compilation-dir=/home/runner/work/chillets-laboratory/chillets-laboratory \
             -fdebug-prefix-map="$NDK"=/usr/local/lib/android/sdk/ndk/29.0.14206865
           file timer
           # The app byte-scans these to decide which profiles it may hand over.
           test "$(strings timer | grep -c 'target=lynx')" -ge 1
-          test "$(strings timer | grep -c 'TIMER_EXPLOITS=cve-2026-98260,cve-2026-145930')" -ge 1
+          test "$(strings timer | grep -c '^TIMER_EXPLOITS=cve-2026-98260$')" -ge 1
+          # The refusal text names the id, so test the marker line itself.
+          ! strings timer | grep -q '^TIMER_EXPLOITS=.*cve-2026-145930'
           test "$(stat -c %s timer)" -gt 100000
 
           # Embed the same binary in the app; assets/timer is gitignored.

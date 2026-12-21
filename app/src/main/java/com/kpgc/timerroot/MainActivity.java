@@ -702,7 +702,7 @@ public class MainActivity extends Activity {
         addSection(body, "Exploit binary");
         LinearLayout exploit = paddedCard();
         exploit.addView(bodyText("The binary is built for this kernel and "
-                + "carries both endgames: the POSIX-timer UAF and DirtyWrap. "
+                + "runs the POSIX-timer UAF endgame. "
                 + "Prepare installs the copy bundled in the APK (replacing any "
                 + "newer download); Download fetches the latest build from "
                 + "GitHub. Change exploit picks which endgame a run uses, or "
@@ -2743,36 +2743,43 @@ public class MainActivity extends Activity {
      * download, so the current binary is backed up first and the target
      * probe still runs afterwards.
      *
-     * The same dialog picks which of the two endgames the merged binary runs.
+     * The same dialog picks which endgame a run uses (DirtyWrap is offered
+     * only when {@link ProfileRules#DIRTYWRAP_ENABLED} is on).
      * The choice is a preference, not a pin: it narrows automatic profile
      * selection to one conf directory, while a pinned profile still names its
      * own file (and with it its exploit).
      */
     private void showChangeExploit() {
         final String choice = AutoRoot.exploitChoice(this);
-        String[] items = {
-                selectMark(ProfileRules.EXPLOIT_TIMER, choice)
-                        + "Use the timer exploit (" + ProfileRules.EXPLOIT_TIMER + ")",
-                selectMark(ProfileRules.EXPLOIT_DIRTYWRAP, choice)
-                        + "Use DirtyWrap (" + ProfileRules.EXPLOIT_DIRTYWRAP + ")",
-                selectMark(null, choice) + "Choose automatically",
-                "Install a binary from a file...",
-                "Install a binary from a URL..."
-        };
+        final boolean dirtywrap = ProfileRules.exploitEnabled(
+                ProfileRules.EXPLOIT_DIRTYWRAP);
+        final List<String> actions = new ArrayList<>();
+        List<String> items = new ArrayList<>();
+        actions.add(ProfileRules.EXPLOIT_TIMER);
+        items.add(selectMark(ProfileRules.EXPLOIT_TIMER, choice)
+                + "Use the timer exploit (" + ProfileRules.EXPLOIT_TIMER + ")");
+        if (dirtywrap) {
+            actions.add(ProfileRules.EXPLOIT_DIRTYWRAP);
+            items.add(selectMark(ProfileRules.EXPLOIT_DIRTYWRAP, choice)
+                    + "Use DirtyWrap (" + ProfileRules.EXPLOIT_DIRTYWRAP + ")");
+        }
+        actions.add(null);
+        items.add(selectMark(null, choice) + "Choose automatically");
+        actions.add("file");
+        items.add("Install a binary from a file...");
+        actions.add("url");
+        items.add("Install a binary from a URL...");
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Change exploit")
                 .setMessage(changeExploitSummary(choice))
-                .setItems(items, (d, which) -> {
-                    if (which == 0) {
-                        chooseExploit(ProfileRules.EXPLOIT_TIMER);
-                    } else if (which == 1) {
-                        chooseExploit(ProfileRules.EXPLOIT_DIRTYWRAP);
-                    } else if (which == 2) {
-                        chooseExploit(null);
-                    } else if (which == 3) {
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    String action = actions.get(which);
+                    if ("file".equals(action)) {
                         pickExploitFile();
-                    } else {
+                    } else if ("url".equals(action)) {
                         promptExploitUrl();
+                    } else {
+                        chooseExploit(action);
                     }
                 })
                 .setNegativeButton("Cancel", null)
@@ -2789,8 +2796,12 @@ public class MainActivity extends Activity {
     private String changeExploitSummary(String choice) {
         String current;
         if (choice == null) {
-            current = "Automatic: the merged binary runs the timer endgame"
-                    + " first and DirtyWrap for kernels with no timer profile.";
+            current = ProfileRules.exploitEnabled(ProfileRules.EXPLOIT_DIRTYWRAP)
+                    ? "Automatic: the merged binary runs the timer endgame"
+                            + " first and DirtyWrap for kernels with no timer"
+                            + " profile."
+                    : "Automatic: the timer endgame. DirtyWrap is switched off"
+                            + " in this build.";
         } else if (ProfileRules.EXPLOIT_DIRTYWRAP.equals(choice)) {
             current = "Selected: DirtyWrap. It needs CONFIG_TLS on the kernel"
                     + " and the matching tls.ko on the device; a kernel with"
@@ -2816,6 +2827,10 @@ public class MainActivity extends Activity {
      * nothing.
      */
     private void chooseExploit(final String id) {
+        if (id != null && !ProfileRules.exploitEnabled(id)) {
+            toast(profileExploitLabel(id) + " is switched off in this build");
+            return;
+        }
         loadProfileCatalog(() -> {
             String pinned = AutoRoot.profileOverride(this);
             if (pinned != null) {
@@ -2897,8 +2912,10 @@ public class MainActivity extends Activity {
         KernelProfiles.Catalog catalog = profileCatalog;
         StringBuilder sb = new StringBuilder();
         if (choice == null) {
-            sb.append("Exploit: automatic (timer first, DirtyWrap as"
-                    + " fallback).");
+            sb.append(ProfileRules.exploitEnabled(ProfileRules.EXPLOIT_DIRTYWRAP)
+                    ? "Exploit: automatic (timer first, DirtyWrap as fallback)."
+                    : "Exploit: automatic (timer only; DirtyWrap is switched"
+                            + " off).");
         } else {
             sb.append("Exploit: ")
                     .append(profileExploitLabel(choice))
@@ -4770,8 +4787,10 @@ public class MainActivity extends Activity {
         }
         if (!profile.exploitSupported) {
             TextView warning = new TextView(this);
-            warning.setText("The installed timer has no " + profile.exploit
-                    + " endgame - reinstall it to run this profile");
+            warning.setText(ProfileRules.exploitEnabled(profile.exploit)
+                    ? "The installed timer has no " + profile.exploit
+                            + " endgame - reinstall it to run this profile"
+                    : profile.exploit + " is switched off in this build");
             warning.setTextColor(cError);
             warning.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             warning.setLineSpacing(dp(2), 1f);

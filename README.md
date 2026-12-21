@@ -30,7 +30,7 @@ UI, state detection, Shizuku plumbing and boot automation.
 | exploit | status |
 |---|---|
 | TimerRoot | matured, 90% working |
-| DirtyWarp | experimental |
+| DirtyWarp | experimental, switched off in this build |
 
 What it does:
 
@@ -57,7 +57,7 @@ one. The fixed target name (lynx) originated from the old build specifically por
 | [Building](docs/building.md) | JDK/SDK/NDK requirements, Gradle and Gradle-free builds, signing, CI release workflow, adding profiles |
 | [Porting a kernel](docs/porting.md) | Simplified, human-readable guide to deriving a new kernel profile: the six steps, the numbers you need, validation, QEMU and device gates |
 | [Slabinfo access audit](docs/slabinfo-access-audit.md) | Per-image evidence for shell UID/groups, Android DAC changes, kernel creation mode and SELinux policy; inconclusive image sets are identified |
-| [Supported devices](docs/supported-devices.md) | Manufacturer tables with build numbers, status legend and detailed per-family notes |
+| [Supported devices](docs/supported-devices.md) | Kernel builds with their devices and status, per exploit and vendor |
 | [Auto-root research](docs/auto-root.md) | Design, Shizuku/ADB field notes, boot implementation and verified logs |
 | [Contributions and credits](docs/contributions.md) | Every upstream project and per-device port this work took ideas from |
 | [Port log](PORT_LOG.md) | Per-gate F1-F16 evidence for every bundled profile |
