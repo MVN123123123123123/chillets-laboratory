@@ -337,6 +337,108 @@ final class FailureClassifier {
     }
 
     /**
+     * The loader's own error, as `[ksu] logcat …` / `[ksu] kmsg …` lines carry
+     * it, or null when the log has none.
+     *
+     * `ksud late-load` daemonizes before it loads anything (KernelSU 3.3.0+),
+     * so the module load runs in a detached grandchild whose stdout is
+     * /dev/null: its rc says only that the fork worked and every real error
+     * goes to logcat under the KernelSU tag. The stage copies that logcat (and
+     * the matching kmsg lines) into the run log, so the reason a load failed is
+     * available even though the loader itself stayed silent.
+     *
+     * Returns one line, because callers append it to a one-sentence failure.
+     */
+    static String loaderError(String text) {
+        if (text == null) {
+            return null;
+        }
+        String first = null;
+        final String logcatPrefix = "[ksu] logcat ";
+        final String kmsgPrefix = "[ksu] kmsg ";
+        for (String line : text.split("\n")) {
+            String t = line.trim();
+            /*
+             * The stage prints this alongside the loader output.  With
+             * kptr_restrict=2 every `/proc/kallsyms` address reads 0, so
+             * ksuinit has nothing to relocate the module against and the load
+             * fails without saying anything useful: kallsymsGate() reports
+             * that separately, so skip the line here.
+             */
+            if (t.startsWith("[ksu] kptr_restrict=2")) {
+                continue;
+            }
+            String body;
+            if (t.startsWith(logcatPrefix)) {
+                body = t.substring(logcatPrefix.length()).trim();
+            } else if (t.startsWith(kmsgPrefix)) {
+                body = t.substring(kmsgPrefix.length()).trim();
+            } else {
+                continue;
+            }
+            // Drop the logcat level/tag columns.
+            body = body.replaceFirst("^[VDIWEF]/(?:KernelSU)?\\s*:?\\s*", "");
+            body = body.replaceFirst("^KernelSU\\s*:?\\s*", "");
+            /*
+             * kmsg lines carry one or two bracketed timestamp/CPU groups
+             * (`[    0.926858][   T82] kernelsu: Unknown symbol ...`). Strip
+             * them so the message itself is what reaches the user.
+             */
+            body = body.replaceFirst("^(?:\\[[^\\]]*\\]\\s*)+", "");
+            if (body.isEmpty() || body.startsWith("---------")) {
+                continue;
+            }
+            if (first == null) {
+                first = body;
+            }
+            /*
+             * A load failure names itself: an unknown symbol, a vermagic
+             * rejection or an init_module error is what the user has to act
+             * on, so prefer one of those over the daemon's first chatter.
+             */
+            String lower = body.toLowerCase();
+            if (lower.contains("unknown symbol") || lower.contains("vermagic")
+                    || lower.contains("init_module")
+                    || lower.contains("invalid module")
+                    || lower.contains("no symbol version")
+                    || lower.contains("symbol map has no non-zero")) {
+                return clip(body);
+            }
+        }
+        return first == null ? null : clip(first);
+    }
+
+    /**
+     * The best one-line explanation of why a KernelSU load failed, or null.
+     *
+     * Prefers the loader's own words ("Unknown symbol …", a vermagic
+     * rejection) and falls back to the gate that silences them.
+     */
+    static String ksuLoadReason(String text) {
+        String err = loaderError(text);
+        if (err != null) {
+            return err;
+        }
+        return kallsymsGate(text);
+    }
+
+    /**
+     * A kptr_restrict=2 gate the stage reported alongside the loader output,
+     * or null when it did not. Kept separate from loaderError() because that
+     * returns the loader's own words; this is the gate that silences them.
+     */
+    static String kallsymsGate(String text) {
+        return text != null && text.contains("[ksu] kptr_restrict=2")
+                ? "kptr_restrict=2 zeroes /proc/kallsyms, so the loader had no"
+                        + " addresses to bind the module against"
+                : null;
+    }
+
+    private static String clip(String s) {
+        return s.length() <= 160 ? s : s.substring(0, 157) + "...";
+    }
+
+    /**
      * @param text the run's console text
      * @param ok   whether the caller's own success test passed. It is passed
      *             in rather than inferred from the text: a successful run's

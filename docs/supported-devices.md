@@ -449,7 +449,7 @@ every A-series `release_prefix` is pinned to the whole banner.
 |---|---|---|---|---|---|---|
 | Xiaomi 15 | `dada` | `OS3.0.307.0.WOCCNXM` | — | — | `conf/cve-2026-98260/6.6.118-android15-8-gc44b714366cc-abogki519650608-4k.conf` | verified in QEMU |
 | Xiaomi 15 | `dada` | `OS4.0.0.11.XOCMIXM` (global, Android 17) | `CP2A.260605.016` | 2026-09-01 | `conf/cve-2026-98260/6.6.118-android15-8-g0908354dac1b-ab16143355-4k.conf` | verified in QEMU |
-| Xiaomi 15T Pro | `klimt` | `OS4.0.2.0.XOSMIXM` (global, Android 17) | — | — | `conf/cve-2026-98260/6.6.118-android15-8-g0908354dac1b-ab16143355-4k.conf` | shared OS4 profile; boots without the vendor task extension (`0x12c0`), which the runtime scan accepts |
+| **Xiaomi 15T Pro** | `klimt` | `OS4.0.2.0.XOSMIXM` (global, Android 17) | `CP2A.260605.016` | — | `conf/cve-2026-98260/6.6.118-android15-8-g0908354dac1b-ab16143355-4k.conf` | **tested** (hardware 2026-12-20); shared OS4 profile, boots without the vendor task extension (`0x12c0`), which the runtime scan accepts |
 | Redmi Turbo 4 Pro / POCO F7 | `onyx` | `OS4.0.4.0.XOLCNXM` | — | — | `conf/cve-2026-98260/6.6.118-android15-8-g0908354dac1b-ab16143355-4k.conf` | verified in QEMU |
 | Redmi Note 15 5G | `kunzite` | `OS3.0.304.0.WPQCNXM` | — | — | `conf/cve-2026-98260/6.6.118-android15-8-ge56cf6b09cca-ab15511674-4k.conf` | verified in QEMU |
 | Redmi Turbo 4 Pro / POCO F7 | `onyx` | `OS3.0.303.0.WOLMIXM` | — | — | `conf/cve-2026-98260/6.6.118-android15-8-ge56cf6b09cca-ab15511674-4k.conf` | verified in QEMU |
@@ -699,8 +699,9 @@ not publish the value for that build; read the real value on a device with
   hardware. The Pixel 7a (`CP3A.261005.002.A1`), the Pixel 9a
   (`CP3A.261005.005`), the Pixel 10a (`CP3A.261005.005`), the Pixel 6a
   (`CP4A.261205.008.B2`), the Pixel 10 Pro (`CP4A.261205.008.B3`), the OnePlus
-  13 (`17.0.0.102(EX01)`) and the vivo X200 Pro mini (`16.1.13.1.W10.V000L1`)
-  meet that bar.
+  13 (`17.0.0.102(EX01)`), the vivo X200 Pro mini (`16.1.13.1.W10.V000L1`) and
+  the Xiaomi 15T Pro (`OS4.0.2.0.XOSMIXM`) meet that bar, the last two as
+  manager screenshots rather than shell transcripts.
 - **verified in QEMU** means F7-F11 passed against the unmodified factory
   kernel (or a throwaway vendor-hook-patched `Image` where the factory kernel
   calls Knox/RKP, noted under Samsung). F12 (`permissive`) and F13 (`fake`)
@@ -855,6 +856,14 @@ not publish the value for that build; read the real value on a device with
   `task_alloc_bytes` is `0x14c0`. All payloads were checked at the `Image`
   byte level, not just by `uname -r`; the shared confs select on release
   alone, so any build loads without a device-pinned profile.
+- The Xiaomi 15T Pro (`klimt`, `OS4.0.2.0.XOSMIXM`) is the group's first
+  hardware run (2026-12-20). It reports the shared OS4 banner on a kernel that
+  boots without `android_arch_task_struct_size`, so the run settles the
+  `0x14c0`-vs-`0x12c0` question for `klimt`: `scan_task_allocs()` matched the
+  runtime `task_struct_cachep` size from `/proc/slabinfo`, not the conf value.
+  KernelSU Manager `v3.3.2 (32767-7)` reported `Working [Jailbreak mode]`,
+  `LKM`, SELinux `Enforcing`, seccomp `Filter` — a manager screenshot like the
+  vivo row, so no `resuid` transcript and no F12 result.
 - The reference port
   [`quyicheng03-boop/CVE-2026-98260-dada-android`](https://github.com/quyicheng03-boop/CVE-2026-98260-dada-android)
   is titled "dada" but was built for

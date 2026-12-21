@@ -561,6 +561,22 @@ Behaviour:
   and a printed `KSU_LOADED` alone is not accepted), and `keepPermissive()`
   then re-applies `setenforce 0` because the module forces enforcing back
   ~0.4 s after load.
+  `late-load rc=0` is **not** a load. KernelSU ≥ 3.3.0 calls
+  `utils::daemonize(false)` at the top of `late_load::run`, so the parent
+  exits 0 as soon as the fork works and the `init_module` happens in a
+  detached grandchild whose stdout/stderr are already `/dev/null`. Every
+  load error therefore reaches logcat under the `KernelSU` tag and nowhere
+  else, which is why the stage copies `logcat -d -s KernelSU` and the
+  matching `dmesg` lines into the run log as `[ksu] logcat …` /
+  `[ksu] kmsg …` when the module does not appear in `/proc/modules`. While
+  it waits, the stage prints `[ksu] waiting for the module (Ns)` once a
+  second, so the app can tell a slow load from a dead stage shell: 20 s of
+  real silence after `rc=0` means the stage is gone, not that the load is
+  slow. The loader only binds those symbols through `/proc/kallsyms`
+  (KernelSU's module imports `commit_creds`, `prepare_creds`,
+  `kallsyms_lookup_name`, `selinux_state` and ~90 more that the kernel does
+  not export), so a `kptr_restrict=2` device prints `kptr_restrict=2` with
+  no loader output at all.
   A KernelSU failure keeps the working root shell and is reported as
   `root shell ready; KernelSU failed: ...`.
 - Soft restart after success (`softRestart()` in `UserService`, driven by

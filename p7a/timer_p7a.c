@@ -2987,15 +2987,37 @@ static void write_ksu_script_samsung(void)
         "  RC=$?\n"
         "fi\n"
         "echo \"[ksu] late-load rc=$RC\"\n"
+        /* rc=0 from a daemonizing ksud only means the fork worked; the load
+         * happens in a detached grandchild.  Poll with a heartbeat so the
+         * app can tell a slow load from a dead one. */
         "i=0\n"
-        "while [ $i -lt 50 ]; do\n"
+        "while [ $i -lt 20 ]; do\n"
         "  grep -q '^kernelsu ' /proc/modules && break\n"
-        "  i=$((i+1)); sleep 0.1\n"
+        "  i=$((i+1)); sleep 1\n"
+        "  echo \"[ksu] waiting for the module (${i}s)\"\n"
         "done\n"
         "if grep -q '^kernelsu ' /proc/modules; then\n"
         "  echo '[ksu] module live'; echo KSU_LOADED\n"
         "else\n"
-        "  echo '[ksu] module NOT live'; echo KSU_MISSING\n"
+        "  echo '[ksu] module NOT live'\n"
+        /* The loader's own error is in logcat (detached, stdout is
+         * /dev/null) and in kmsg; neither is visible to the app.  Skip
+         * logcat when the KDP-safe bind mount is active: there
+         * /system/bin/logcat IS ksud, so running it would execute the
+         * loader again rather than print its log. */
+        "  if /system/bin/logcat --version 2>/dev/null | "
+        "grep -qiE 'ksud|kernelsu|samsung-v'; then\n"
+        "    echo '[ksu] logcat unavailable: bind mount active'\n"
+        "  else\n"
+        "    logcat -d -s KernelSU 2>/dev/null | tail -n 20 | "
+        "sed 's/^/[ksu] logcat /'\n"
+        "  fi\n"
+        "  dmesg 2>/dev/null | grep -iE "
+        "'kernelsu|init_module|unknown symbol|vermagic' | tail -n 20 | "
+        "sed 's/^/[ksu] kmsg /'\n"
+        "  echo \"[ksu] kptr_restrict=$(cat "
+        "/proc/sys/kernel/kptr_restrict 2>/dev/null)\"\n"
+        "  echo KSU_MISSING\n"
         "fi\n"
         /* Evidence that must survive a panic: the module's klog (KDP/RKP
          * detection, hook installation) is only in dmesg. */
@@ -3219,14 +3241,51 @@ static void write_ksu_script(void)
         "echo \"$KSUD\" > /data/local/tmp/ksud_path 2>/dev/null\n"
         "KSUVER=$(\"$KSUD\" --version 2>&1 | head -n1)\n"
         "echo \"[ksu] manager=$PKG ksud=$KSUD version=$KSUVER\"\n"
+        /* ksud >= 3.3.0 daemonizes *before* it loads anything: the parent
+         * _exit(0)s in create_daemon_impl() and the real work runs in a
+         * detached grandchild whose stdout/stderr are already /dev/null.
+         * So rc only says "the fork worked" - never "the module loaded" -
+         * and every load error lands in logcat under the KernelSU tag.
+         * rc != 0 is still meaningful: a CLI that refused a flag exits
+         * without forking, which is what makes the variant chain useful. */
         "loaded() { grep -q '^kernelsu ' /proc/modules; }\n"
+        /* Heartbeat: one line a second, so the app watching this log sees
+         * the stage is alive and does not read the settle as a stall. */
+        "wait_loaded() {\n"
+        "  i=0\n"
+        "  while [ $i -lt \"$1\" ]; do\n"
+        "    loaded && return 0\n"
+        "    i=$((i+1)); sleep 1\n"
+        "    echo \"[ksu] waiting for the module (${i}s)\"\n"
+        "  done\n"
+        "  loaded\n"
+        "}\n"
         "try_load() {\n"
         "  echo \"[ksu] late-load $*\"\n"
         "  \"$KSUD\" late-load \"$@\" 2>&1\n"
-        "  echo \"[ksu] late-load rc=$?\"\n"
+        "  rc=$?\n"
+        "  echo \"[ksu] late-load rc=$rc\"\n"
         "  loaded && return 0\n"
-        "  sleep 0.5\n"
+        /* rc=0 means the CLI accepted the invocation and daemonized, so the
+         * remaining variants would only start more loaders: stop the chain
+         * and let the caller's single wait decide.  rc!=0 means this CLI
+         * rejected a flag, which is what the other variants are for. */
+        "  [ $rc -eq 0 ] && return 0\n"
         "  return 1\n"
+        "}\n"
+        /* Why a load failed is only in the loader's own output, and both
+         * places it can be (logcat from the daemon, kmsg from the kernel)
+         * are invisible to the app. Copy them into this log, prefixed, so
+         * an exported bundle carries the reason. */
+        "ksu_diag() {\n"
+        "  echo \"[ksu] kptr_restrict=$(cat /proc/sys/kernel/kptr_restrict "
+        "2>/dev/null) modules_disabled=$(cat "
+        "/proc/sys/kernel/modules_disabled 2>/dev/null) \"\n"
+        "  logcat -d -s KernelSU 2>/dev/null | tail -n 20 | "
+        "sed 's/^/[ksu] logcat /'\n"
+        "  dmesg 2>/dev/null | grep -iE "
+        "'kernelsu|init_module|unknown symbol|vermagic|module:' | "
+        "tail -n 20 | sed 's/^/[ksu] kmsg /'\n"
         "}\n"
         /* A module left over from an earlier run cannot be replaced by
          * init_module (it fails with EEXIST).  Loading is pointless then,
@@ -3243,12 +3302,10 @@ static void write_ksu_script(void)
         "  try_load --kmi \"$KMI\" || \\\n"
         "  try_load\n"
         "fi\n"
-        "i=0\n"
-        "while [ $i -lt 100 ]; do\n"
-        "  loaded && break\n"
-        "  i=$((i+1)); sleep 0.1\n"
-        "done\n"
+        "echo \"[ksu] late-load done, checking /proc/modules\"\n"
+        "wait_loaded 20\n"
         "if loaded; then\n"
+        "  echo '[ksu] module live'\n"
         /* Compare the manager's own uapi with the loaded module's.  Newer
          * ksud builds expose it via "debug info"; older ones leave it
          * empty and we keep the old behaviour. */
@@ -3267,6 +3324,8 @@ static void write_ksu_script(void)
         "    echo KSU_LOADED\n"
         "  fi\n"
         "else\n"
+        "  echo '[ksu] module NOT live'\n"
+        "  ksu_diag\n"
         "  echo KSU_MISSING\n"
         "fi\n"
         "echo 0 > /sys/fs/selinux/enforce 2>/dev/null\n"

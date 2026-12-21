@@ -1155,19 +1155,12 @@ public class AutoRootService extends Service {
                     return stage;
                 }
                 /*
-                 * `timer fake` parks on every path that reaches the plant, so
-                 * an exit is an abort, not a stage that has not printed yet.
-                 * Without this a pinned profile that the binary refused (the
-                 * wrong conf gate) used up the whole budget and then read as a
-                 * KernelSU timeout, and the replant loop spent every attempt
-                 * on the same refusal.
+                 * The verdict markers are all tested before the exit check at
+                 * the end of this block: a stage that printed KSU_MISSING and
+                 * then exited is a finished stage, and testing the exit first
+                 * would race the read and quote an unrelated last line as the
+                 * abort reason.
                  */
-                if (!log.isEmpty() && !service.stageRunning()) {
-                    String reason = FailureClassifier.abortReason(log);
-                    stage.failure = reason != null ? reason
-                            : "the exploit exited before it planted anything";
-                    return stage;
-                }
                 if (log.length() != lastLength) {
                     lastLength = log.length();
                     lastChange = System.currentTimeMillis();
@@ -1187,8 +1180,11 @@ public class AutoRootService extends Service {
                     return stage;
                 }
                 if (log.contains("KSU_MISSING")) {
-                    stage.failure = "ksud late-load failed - see the [ksu]"
-                            + " log lines";
+                    String why = FailureClassifier.ksuLoadReason(log);
+                    stage.failure = "ksud late-load did not load the kernelsu"
+                            + " module"
+                            + (why != null ? " (" + why + ")" : "")
+                            + " - see the [ksu] log lines";
                     return stage;
                 }
                 if (log.contains("[ksu] late-load rc=0")) {
@@ -1203,7 +1199,10 @@ public class AutoRootService extends Service {
                     if (sawLateLoad && service.ksuActive()) {
                         stage.loaded = true;
                     } else if (sawLateLoad) {
-                        stage.failure = "ksud finished but su is not available";
+                        String why = FailureClassifier.ksuLoadReason(log);
+                        stage.failure = "ksud late-load rc=0 but the kernelsu"
+                                + " module never appeared in /proc/modules"
+                                + (why != null ? " (" + why + ")" : "");
                     } else {
                         stage.failure = "the exploit parked before loading"
                                 + " ksud";
@@ -1211,14 +1210,52 @@ public class AutoRootService extends Service {
                     }
                     return stage;
                 }
+                /*
+                 * Only once every verdict marker has been ruled out: a stage
+                 * that printed KSU_MISSING and then exited is a finished
+                 * stage, and testing the exit first would race the read and
+                 * report an unrelated last line as an abort reason.
+                 *
+                 * A loader can also tear the stage shell down mid-load, so a
+                 * run that started one is not an abort: ask the kernel, and if
+                 * the module is not up yet fall through to the silence window
+                 * below, which gives the detached loader the same grace it
+                 * gets while the shell is alive.
+                 */
+                if (!log.isEmpty() && !service.stageRunning()) {
+                    if (sawLateLoad) {
+                        if (service.ksuActive()) {
+                            stage.loaded = true;
+                            return stage;
+                        }
+                    } else {
+                        String reason = FailureClassifier.abortReason(log);
+                        stage.failure = reason != null ? reason
+                                : "the exploit exited before it planted anything";
+                        return stage;
+                    }
+                }
                 if (sawLateLoad
-                        && System.currentTimeMillis() - lastChange > 5000) {
+                        && System.currentTimeMillis() - lastChange > 20000) {
+                    /*
+                     * ksud 3.3.0+ daemonizes before loading, so the parent's
+                     * rc says nothing and the load can take a while. The
+                     * stage prints `[ksu] waiting for the module (Ns)` once a
+                     * second while it polls /proc/modules, so silence here
+                     * means the stage shell itself is gone, not that the load
+                     * is slow. The loader's own error is in logcat and the
+                     * stage copies it into this log, so report it rather than
+                     * leaving the user with "su is not available".
+                     */
                     if (service.ksuActive()) {
                         stage.loaded = true;
-                    } else {
-                        stage.failure = "ksud late-load finished but su is"
-                                + " not available";
+                        return stage;
                     }
+                    String why = FailureClassifier.ksuLoadReason(log);
+                    stage.failure = "ksud late-load rc=0 but the kernelsu"
+                            + " module never appeared in /proc/modules"
+                            + (why != null ? " (" + why + ")" : "")
+                            + " - see the [ksu] lines";
                     return stage;
                 }
                 long secs = (System.currentTimeMillis() - stageStart) / 1000;

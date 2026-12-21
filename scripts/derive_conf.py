@@ -30,10 +30,22 @@ write a profile when BTF is absent.
 --release defaults to the banner found in the Image itself, which is the only
 value `uname -r` will ever match; do not pass it unless the Image is stripped
 of its banner (the script warns when the two disagree).
+
+DirtyWrap (CVE-2026-145930) needs no disassembly: its write target is resolved
+at runtime and the page-cache write has no per-build address.  Give it the
+Image and the tls.ko from the same factory package and it derives that
+profile's banner, page size, KMI and module pin:
+
+  python3 derive_conf.py --image Image --tls-ko tls.ko \\
+    --device "Redmi Note 15 Pro 4G" --output conf/cve-2026-145930/<banner>.conf
+
+It refuses the pair when the module's `vermagic` does not belong to the Image,
+because the kernel would refuse that module at `insmod` time on a phone.
 """
 
 import argparse
 import gzip
+import hashlib
 import os
 import re
 import shutil
@@ -66,6 +78,17 @@ REQUIRED_BY_LOADER = (
 # The CVE this script derives profiles for; the merged binary picks its
 # endgame from a conf's `exploit` key, and the app groups profiles by it.
 EXPLOIT = 'cve-2026-98260'
+
+# The kTLS page-cache write. Its profiles share none of the timer geometry, so
+# it is derived from a different pair of inputs: the Image (banner, page size)
+# and the tls.ko that Image accepts.
+EXPLOIT_DIRTYWRAP = 'cve-2026-145930'
+
+# Keys the DirtyWrap loader (p7a/dirtywrap/src/dw_entry.c) needs. `release` is
+# what the binary compares to uname -r; tls_module is the only other gate it
+# checks at load time, and the app additionally requires tls_vermagic.
+DIRTYWRAP_REQUIRED = ('exploit', 'release', 'ksu_kmi', 'tls_module',
+                      'tls_vermagic', 'page_size')
 
 # Keep this in sync with SAMSUNG_MANAGER_PACKAGE in p7a/timer_p7a.c.
 SAMSUNG_MANAGER_PACKAGE = 'me.weishu.kernelsu'
@@ -191,6 +214,15 @@ def prepare_inputs(args):
         args.image = materialize_kernel(boot, workdir)
     elif args.image:
         args.image = materialize_kernel(args.image, workdir)
+
+    # DirtyWrap derives nothing from kallsyms or BTF; the banner and page size
+    # live in the Image header and the rest comes from tls.ko. Reconstructing
+    # vmlinux here would cost minutes for values this profile never carries.
+    if getattr(args, 'tls_ko', None):
+        if not args.image:
+            raise DeriveError("--tls-ko needs --image or --boot-img for the "
+                              "banner and page size")
+        return args
 
     if not args.vmlinux:
         if not args.image:
@@ -1172,6 +1204,211 @@ def ksu_kmi_for(release):
     return f"android{android.group(1)}-{kmi.group(1)}"
 
 
+# ---------------------------------------------------------------------------
+# DirtyWrap (CVE-2026-145930)
+# ---------------------------------------------------------------------------
+
+def module_vermagic(ko_path):
+    """
+    The `vermagic=` string a .ko carries, which the kernel compares against its
+    own before it will load the module.
+
+    `modinfo -F vermagic` is exact but only reads modules built by the running
+    host's toolchain; fall back to a raw scan so a vmlinux-stripped or
+    cross-built .ko still yields its string.
+    """
+    modinfo = shutil.which('modinfo')
+    if modinfo:
+        out = run([modinfo, '-F', 'vermagic', str(ko_path)], check=False)
+        value = out.strip()
+        if value:
+            return value
+    with open(ko_path, 'rb') as f:
+        data = f.read()
+    matches = re.findall(rb'vermagic=([^\x00\n]+)', data)
+    if not matches:
+        raise DeriveError(f"no vermagic= string in {ko_path}")
+    if len(set(matches)) > 1:
+        raise DeriveError(f"{ko_path} contains {len(set(matches))} different "
+                          f"vermagic strings; refusing to guess")
+    return matches[0].decode('latin1')
+
+
+def module_name(ko_path):
+    """
+    The module's own name, which is what the kernel registers in
+    /proc/modules and what `tls_module` has to match.
+
+    A module with a matching vermagic is not automatically the right one: every
+    module in a given system_dlkm carries that build's vermagic, so a zram.ko
+    from the same package would otherwise satisfy the pin while providing no
+    kTLS ULP at all.
+    """
+    modinfo = shutil.which('modinfo')
+    if modinfo:
+        out = run([modinfo, '-F', 'name', str(ko_path)], check=False)
+        value = out.strip()
+        if value:
+            return value
+    # modinfo unavailable or unable to read a cross-built .ko: a module's name
+    # is its filename stem, and the module itself records `name=<stem>`. Both
+    # have to agree, so a hand-renamed file is not silently trusted.
+    stem = Path(ko_path).name
+    if stem.endswith('.ko'):
+        stem = stem[:-3]
+    stem = re.sub(r'[-.]', '_', stem)
+    with open(ko_path, 'rb') as f:
+        data = f.read()
+    if f'name={stem}\x00'.encode() not in data:
+        raise DeriveError(f"{ko_path} does not record itself as module "
+                          f"'{stem}'; refusing to infer its name")
+    return stem
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def derive_dirtywrap(args):
+    """
+    Build a DirtyWrap profile from an Image plus the tls.ko it accepts.
+
+    There is nothing to disassemble: DirtyWrap parses the target ELF's entry
+    offset at runtime and writes into the page cache, so a profile only names
+    the kernel and the module. That makes the two inputs themselves the whole
+    derivation, and the pair is only valid together - a .ko whose vermagic does
+    not belong to this Image will be refused by the running kernel no matter
+    what the conf says.
+    """
+    print(f"\n=== Deriving DirtyWrap conf for "
+          f"{args.device or args.device_model or 'unknown device'} ===\n")
+
+    # Every shipped profile must carry a "# Device:" header: the app shows it
+    # as the profile's label and its selftest corpus refuses one that falls
+    # back to the file name. Refuse here instead of writing such a file.
+    if not (args.device or args.device_model):
+        raise DeriveError("pass --device: the app's profile list needs a "
+                          "'# Device:' label, and a conf without one is "
+                          "rejected by tools/selftest/run.sh")
+
+    banner = get_banner(args.image)
+    release = args.release or banner
+    if args.release and args.release != banner:
+        print(f"[!] --release '{args.release}' differs from the Image banner "
+              f"'{banner}'; the binary matches on uname -r, so the banner wins",
+              file=sys.stderr)
+        release = banner
+    page_size = args.page_size or get_page_size(args.image)
+
+    if page_size not in (4096, 16384, 65536):
+        raise DeriveError(f"implausible page size {page_size} for {args.image}")
+    print(f"[+] release={release}  page_size={page_size}")
+
+    ko = Path(args.tls_ko)
+    name = module_name(ko)
+    vermagic = module_vermagic(ko)
+    ko_size = ko.stat().st_size
+    ko_sha = sha256_file(ko)
+    print(f"[+] tls.ko {ko_size} bytes sha256={ko_sha}")
+    print(f"[+] tls_module={name}")
+    print(f"[+] tls_vermagic={vermagic}")
+
+    # Every module in one system_dlkm image shares that build's vermagic, so a
+    # vermagic match alone does not make a .ko the kTLS provider. Asking for
+    # zram.ko and getting a valid-looking profile is the failure this catches.
+    if name != 'tls':
+        raise DeriveError(
+            f"{ko} is the '{name}' module, not 'tls'. DirtyWrap needs the kTLS "
+            f"ULP; a module from the same image has the same vermagic but "
+            f"provides no TCP_ULP handler")
+
+    # The kernel rejects a module built for another banner, and the app rejects
+    # a conf whose vermagic does not start with its own release. Both failures
+    # surface as "insmod failed" much later, so refuse to write the pair here.
+    if not vermagic.startswith(release):
+        raise DeriveError(
+            f"tls.ko vermagic '{vermagic}' does not belong to release "
+            f"'{release}': this module was built for a different kernel. "
+            f"Take tls.ko from the same factory package as the Image")
+
+    return {
+        'exploit': EXPLOIT_DIRTYWRAP,
+        'release': release,
+        'page_size': page_size,
+        'ksu_kmi': ksu_kmi_for(release),
+        'tls_module': name,
+        'tls_vermagic': vermagic,
+        'tls_size': ko_size,
+        'tls_sha256': ko_sha,
+    }
+
+
+def validate_dirtywrap(conf):
+    """The invariants the app and the DirtyWrap loader assert at load time."""
+    problems = []
+    for key in DIRTYWRAP_REQUIRED:
+        if not conf.get(key):
+            problems.append(f"missing {key}")
+    page_size = conf.get('page_size') or 0
+    if page_size <= 0 or (page_size & (page_size - 1)) != 0:
+        problems.append("page_size is not a power of two")
+    if not str(conf.get('tls_vermagic', '')).startswith(conf.get('release', '\0')):
+        problems.append("tls_vermagic does not match the profile release")
+    if conf.get('tls_module') != 'tls':
+        problems.append("tls_module is not 'tls' (the only ULP DirtyWrap uses)")
+    if conf.get('tls_size', 0) <= 0:
+        problems.append("tls_size is not a positive byte count")
+    sha = conf.get('tls_sha256', '')
+    if len(sha) != 64 or any(c not in '0123456789abcdef' for c in sha):
+        problems.append("tls_sha256 is not a lowercase hex sha256")
+    return problems
+
+
+def write_dirtywrap_conf(conf, output_path, device_name):
+    def text(value, label):
+        value = str(value)
+        if any(ch in value for ch in ('"', '\\', '\n', '\r')):
+            raise DeriveError(f"{label} contains a quote, backslash or newline")
+        return value
+
+    lines = []
+    if device_name:
+        lines.append(f'# Device: {text(device_name, "device name")}')
+    lines.append('# DirtyWrap kernel profile (HOCON; JSON remains valid)')
+    lines.append(f'# Exploit: {EXPLOIT_DIRTYWRAP} - kTLS sk_msg_clone() page-cache write')
+    lines.append('# Generated by scripts/derive_conf.py - prove it in QEMU before use')
+    lines.append('# (see docs/porting.md and scripts/qemu-dirtywrap.sh).')
+    lines.append('')
+    lines.append('# DirtyWrap takes no per-build addresses: the target ELF entry')
+    lines.append('# offset is parsed at runtime and the write lands in the page cache,')
+    lines.append('# so a profile only names its kernel and the tls.ko it accepts.')
+    lines.append(f'exploit = "{EXPLOIT_DIRTYWRAP}"')
+    lines.append('')
+    lines.append(f'release = "{text(conf["release"], "release")}"')
+    lines.append('schema_version = 1')
+    lines.append(f'ksu_kmi = "{text(conf["ksu_kmi"], "KMI")}"')
+    lines.append(f'page_size = {conf["page_size"]}')
+    lines.append('')
+    lines.append('# kTLS is what DirtyWrap wraps: the module has to load on this')
+    lines.append('# exact build. The kernel checks vermagic even on a signed module,')
+    lines.append('# so the string and the bytes are pinned to the system_dlkm copy.')
+    lines.append(f'tls_module = "{text(conf["tls_module"], "tls module")}"')
+    lines.append(f'tls_vermagic = "{text(conf["tls_vermagic"], "vermagic")}"')
+    lines.append(f'tls_size = {conf["tls_size"]}')
+    lines.append(f'tls_sha256 = "{text(conf["tls_sha256"], "sha256")}"')
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(output_path).write_text('\n'.join(lines) + '\n')
+    print(f"\n[+] wrote {output_path}")
+
+
+def default_dirtywrap_output(conf):
+    return f"conf/{EXPLOIT_DIRTYWRAP}/{conf['release']}.conf"
+
+
 def va_window(page_size):
     """
     The direct-map window the exploit's calibrate_base() vote must land in.
@@ -1720,11 +1957,17 @@ def main():
                          '16K+ pages, else 1).  This is a hardware fact from '
                          '/proc/slabinfo, not derivable from the Image.')
     ap.add_argument('--device', default='', help='human-readable device name')
+    ap.add_argument('--tls-ko', default=None,
+                    help='tls.ko from the same factory package as --image; '
+                         'switches the script to DirtyWrap '
+                         '(cve-2026-145930) and derives that profile instead '
+                         'of the timer one')
     ap.add_argument('--output', default=None,
                     help='output .conf path (default: '
                          'conf/cve-2026-98260/<banner>.conf, or '
                          'conf/cve-2026-98260/samsung/samsung-<device>-'
-                         '<banner>.conf)')
+                         '<banner>.conf; with --tls-ko, '
+                         'conf/cve-2026-145930/<banner>.conf)')
     ap.add_argument('--workdir', default=None,
                     help='scratch directory for unpacking, reconstructed '
                          'vmlinux and carved BTF (default: temporary)')
@@ -1734,6 +1977,17 @@ def main():
         ap.error('one of --vmlinux, --image or --boot-img is required')
     if args.inspect_samsung:
         args.samsung = True
+    if args.tls_ko:
+        if args.samsung or args.inspect_samsung:
+            ap.error('--tls-ko derives a DirtyWrap profile, which shares no '
+                     'keys with the Samsung timer profile')
+        if not (args.image or args.boot_img):
+            ap.error('--tls-ko needs --image or --boot-img for the banner and '
+                     'page size')
+        if not Path(args.tls_ko).is_file():
+            ap.error(f'--tls-ko {args.tls_ko} is not a file')
+
+    dirtywrap = bool(args.tls_ko)
 
     temporary = None
     try:
@@ -1744,7 +1998,7 @@ def main():
         prepare_inputs(args)
         if args.inspect_samsung:
             return inspect_samsung(args)
-        conf = derive(args)
+        conf = derive_dirtywrap(args) if dirtywrap else derive(args)
     except DeriveError as exc:
         print(f"\n[error] {exc}", file=sys.stderr)
         print("[error] refusing to write a conf from incomplete constants",
@@ -1754,7 +2008,7 @@ def main():
         if temporary is not None:
             temporary.cleanup()
 
-    problems = validate(conf)
+    problems = validate_dirtywrap(conf) if dirtywrap else validate(conf)
     if problems:
         print("\n[error] F6 selfcheck would fail:", file=sys.stderr)
         for problem in problems:
@@ -1762,8 +2016,10 @@ def main():
         return 1
 
     try:
-        output = args.output or default_output(args, conf)
-        write_conf(conf, output, args.device)
+        output = args.output or (default_dirtywrap_output(conf) if dirtywrap
+                                 else default_output(args, conf))
+        (write_dirtywrap_conf if dirtywrap
+         else write_conf)(conf, output, args.device)
     except (DeriveError, OSError) as exc:
         print(f"\n[error] {exc}", file=sys.stderr)
         return 1
@@ -1771,6 +2027,23 @@ def main():
     with open(output) as f:
         written = {m.group(1) for m in re.finditer(r'^([a-z_0-9]+)\s*=',
                                                    f.read(), re.M)}
+    if dirtywrap:
+        missing = [key for key in DIRTYWRAP_REQUIRED if key not in written]
+        if missing:
+            print(f"[error] conf is missing loader-required keys: {missing}",
+                  file=sys.stderr)
+            return 1
+        print(f"\nDone. This file is a candidate, not a port. Before it ships:")
+        print(f"  QEMU  scripts/qemu-dirtywrap.sh --image <Image> "
+              f"--tls-ko <the same tls.ko> \\")
+        print(f"            --conf {output} --busybox <aarch64 busybox> "
+              f"--mode setup")
+        print("  the setup mode must print 'payload=1028 changed=960'; "
+              "'restore' must verify")
+        print("  full stage 1 (netd re-exec, root shell, SELinux, KernelSU) "
+              "is device-only")
+        return 0
+
     missing = [key for key in REQUIRED_BY_LOADER if key not in written]
     if conf.get('samsung_mode'):
         missing += [key for key in ('release_prefix', 'samsung_mode',

@@ -3498,22 +3498,13 @@ public class MainActivity extends Activity {
                         break;
                     }
                     /*
-                     * `timer fake` parks on every path that reaches the
-                     * plant, including a successful late-load, so the process
-                     * disappearing means it refused the profile or hit a
-                     * startup gate. The run has nothing left to wait for:
-                     * without this a refused profile looked exactly like a
-                     * silent plant, and the app sat out the full budget
-                     * before blaming KernelSU for processes that never
-                     * parked.
+                     * The late-load marker only records that a loader was
+                     * started; the verdicts below decide what it means. The
+                     * exit check that used to sit here now runs after them
+                     * (see the ordering note on KSU_MISSING below), so a
+                     * stage that printed its verdict and exited is finished,
+                     * not aborted.
                      */
-                    if (!tail.isEmpty() && !service.stageRunning()) {
-                        String reason = FailureClassifier.abortReason(tail);
-                        failure = reason != null ? reason
-                                : "the exploit exited before it planted anything";
-                        aborted = true;
-                        break;
-                    }
                     sawLateLoad |= tail.contains("[ksu] late-load rc=0");
                     if (tail.length() != lastLen) {
                         lastLen = tail.length();
@@ -3532,7 +3523,11 @@ public class MainActivity extends Activity {
                         break;
                     }
                     if (tail.contains("KSU_MISSING")) {
-                        failure = "ksud late-load failed - see the [ksu] log lines";
+                        String why = FailureClassifier.ksuLoadReason(tail);
+                        failure = "ksud late-load did not load the kernelsu"
+                                + " module"
+                                + (why != null ? " (" + why + ")" : "")
+                                + " - see the [ksu] log lines";
                         break;
                     }
                     /*
@@ -3561,30 +3556,67 @@ public class MainActivity extends Activity {
                             if (service.ksuActive()) {
                                 loaded = true;
                             } else {
-                                failure = "ksud late-load finished but su is not"
-                                        + " available - see the [ksu] log lines";
+                                String why = FailureClassifier.ksuLoadReason(tail);
+                                failure = "ksud late-load rc=0 but the kernelsu"
+                                        + " module never appeared in"
+                                        + " /proc/modules"
+                                        + (why != null ? " (" + why + ")" : "")
+                                        + " - see the [ksu] log lines";
                             }
                         } else {
                             failure = "the exploit parked before loading ksud";
                         }
                         break;
                     }
-                    if (tail.contains("[ksu] late-load rc=0")) {
-                        sawLateLoad = true;
+                    /*
+                     * Only after every verdict marker: a stage that printed
+                     * KSU_MISSING and exited is finished, and testing the
+                     * exit first would race the read and report an unrelated
+                     * last line as the abort reason. A loader can also take
+                     * the module and kill the stage shell before KSU_LOADED,
+                     * so a run that saw a late-load asks the kernel first.
+                     */
+                    if (!tail.isEmpty() && !service.stageRunning()) {
+                        if (sawLateLoad) {
+                            if (service.ksuActive()) {
+                                loaded = true;
+                                break;
+                            }
+                            /*
+                             * The loader can tear the stage shell down before
+                             * the module appears. Not an abort: fall through
+                             * to the silence window below, which gives the
+                             * detached loader its grace.
+                             */
+                        } else {
+                            String reason = FailureClassifier.abortReason(tail);
+                            failure = reason != null ? reason
+                                    : "the exploit exited before it planted anything";
+                            aborted = true;
+                            break;
+                        }
                     }
                     /*
                      * SukiSU's loader can take the module and terminate the
                      * stage shell before it prints KSU_LOADED. Once the log
-                     * has been quiet for a few seconds after a late-load,
-                     * ask the kernel whether root actually works.
+                     * has been quiet for a while after a late-load, ask the
+                     * kernel whether root actually works.
+                     *
+                     * The window is 20 s, not 5: ksud 3.3.0+ daemonizes
+                     * before loading, and the stage prints a `[ksu] waiting
+                     * for the module` heartbeat once a second while it polls,
+                     * so real silence means the stage shell is gone.
                      */
                     if (sawLateLoad
-                            && System.currentTimeMillis() - lastChange > 5000) {
+                            && System.currentTimeMillis() - lastChange > 20000) {
                         if (service.ksuActive()) {
                             loaded = true;
                         } else {
-                            failure = "ksud late-load finished but su is not"
-                                    + " available - see the [ksu] log lines";
+                            String why = FailureClassifier.ksuLoadReason(tail);
+                            failure = "ksud late-load rc=0 but the kernelsu"
+                                    + " module never appeared in /proc/modules"
+                                    + (why != null ? " (" + why + ")" : "")
+                                    + " - see the [ksu] log lines";
                         }
                         break;
                     }

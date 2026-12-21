@@ -414,5 +414,120 @@ class ExecOrderTests(unittest.TestCase):
             self._run([], symbols={})
 
 
+class DirtyWrapTests(unittest.TestCase):
+    """The tls.ko pair is the whole derivation, so its checks are the gate."""
+
+    RELEASE = '6.12.30-android16-5-g6e872b4863d6-ab13847919-4k'
+    VERMAGIC = RELEASE + ' SMP preempt mod_unload modversions aarch64'
+
+    def _ko(self, tmp, name='tls', vermagic=None, payload=b''):
+        """A minimal .ko good enough for modinfo to read."""
+        if vermagic is None:
+            vermagic = self.VERMAGIC
+        body = (b'\x7fELF' + b'\x00' * 60 +
+                b'name=' + name.encode() + b'\x00' +
+                b'vermagic=' + vermagic.encode() + b'\x00' + payload)
+        path = Path(tmp) / f'{name}.ko'
+        path.write_bytes(body)
+        return path
+
+    def _image(self, tmp, banner=None):
+        banner = banner or self.RELEASE
+        data = b'ARMd' + b'\x00' * 52 + b'Linux version ' + banner.encode() + b'\x00'
+        path = Path(tmp) / 'Image'
+        path.write_bytes(data)
+        return path
+
+    def _args(self, tmp, ko, image=None, release=None):
+        return SimpleNamespace(
+            image=str(image or self._image(tmp)), tls_ko=str(ko),
+            release=release, page_size=4096, device='Test Device',
+            device_model='', workdir=tmp)
+
+    def test_device_label_is_required(self):
+        # tools/selftest/run.sh fails a profile that has no "# Device:" header,
+        # because the app falls back to showing the file name.
+        with tempfile.TemporaryDirectory() as tmp:
+            ko = self._ko(tmp)
+            args = self._args(tmp, ko)
+            args.device = ''
+            with self.assertRaisesRegex(dc.DeriveError, 'pass --device'):
+                dc.derive_dirtywrap(args)
+
+    def test_module_name_is_the_tls_ulp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ko = self._ko(tmp)
+            self.assertEqual(dc.module_name(ko), 'tls')
+            self.assertEqual(dc.module_vermagic(ko), self.VERMAGIC)
+
+    def test_wrong_module_is_refused(self):
+        # Every module from one system_dlkm has the same vermagic, so a zram.ko
+        # would otherwise satisfy the pin while providing no kTLS at all.
+        with tempfile.TemporaryDirectory() as tmp:
+            ko = self._ko(tmp, name='zram')
+            with self.assertRaisesRegex(dc.DeriveError, "not 'tls'"):
+                dc.derive_dirtywrap(self._args(tmp, ko))
+
+    def test_module_from_another_build_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ko = self._ko(tmp, vermagic=(
+                '6.12.58-android16-6-g0a092cc0037a-abogki521987229-4k SMP '
+                'preempt mod_unload modversions aarch64'))
+            with self.assertRaisesRegex(dc.DeriveError, 'different kernel'):
+                dc.derive_dirtywrap(self._args(tmp, ko))
+
+    def test_derivation_pins_the_module_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ko = self._ko(tmp, payload=b'payload')
+            conf = dc.derive_dirtywrap(self._args(tmp, ko))
+            self.assertEqual(conf['tls_module'], 'tls')
+            self.assertEqual(conf['tls_vermagic'], self.VERMAGIC)
+            self.assertEqual(conf['tls_size'], ko.stat().st_size)
+            self.assertEqual(conf['tls_sha256'], dc.sha256_file(ko))
+            self.assertEqual(conf['exploit'], dc.EXPLOIT_DIRTYWRAP)
+            self.assertEqual(conf['ksu_kmi'], 'android16-6.12')
+            self.assertEqual(dc.validate_dirtywrap(conf), [])
+
+    def test_validate_rejects_bad_vermagic_and_page_size(self):
+        conf = {'exploit': dc.EXPLOIT_DIRTYWRAP, 'release': self.RELEASE,
+                'page_size': 4096, 'ksu_kmi': 'android16-6.12',
+                'tls_module': 'tls', 'tls_vermagic': 'other-kernel SMP',
+                'tls_size': 1, 'tls_sha256': 'f' * 64}
+        problems = dc.validate_dirtywrap(conf)
+        self.assertTrue(any('vermagic' in p for p in problems))
+        conf['tls_vermagic'] = self.VERMAGIC
+        conf['page_size'] = 3000
+        self.assertTrue(any('power of two' in p
+                            for p in dc.validate_dirtywrap(conf)))
+
+    def test_sha256_mismatch_is_detected(self):
+        conf = {'exploit': dc.EXPLOIT_DIRTYWRAP, 'release': self.RELEASE,
+                'page_size': 4096, 'ksu_kmi': 'android16-6.12',
+                'tls_module': 'tls', 'tls_vermagic': self.VERMAGIC,
+                'tls_size': 1, 'tls_sha256': 'NOTHEX'}
+        self.assertTrue(any('sha256' in p
+                            for p in dc.validate_dirtywrap(conf)))
+
+    def test_default_output_lands_in_the_exploit_directory(self):
+        conf = {'release': self.RELEASE}
+        self.assertEqual(
+            dc.default_dirtywrap_output(conf),
+            f'conf/cve-2026-145930/{self.RELEASE}.conf')
+
+    def test_written_conf_carries_every_required_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ko = self._ko(tmp)
+            conf = dc.derive_dirtywrap(self._args(tmp, ko))
+            out = Path(tmp) / 'out.conf'
+            dc.write_dirtywrap_conf(conf, out, 'Test Device')
+            text = out.read_text()
+            for key in dc.DIRTYWRAP_REQUIRED:
+                self.assertIn(f'{key} =', text, key)
+            # The loader quotes-or-bare form both parse; what matters is that
+            # the values survive a round trip.
+            self.assertIn(f'release = "{self.RELEASE}"', text)
+            self.assertIn(f'tls_sha256 = "{dc.sha256_file(ko)}"', text)
+
+
 if __name__ == '__main__':
     unittest.main()

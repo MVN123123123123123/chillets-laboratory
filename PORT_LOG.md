@@ -1888,8 +1888,8 @@ blocked ones in this batch (plus `zephyr` from the earlier port).
 | F12 permissive | pending | needs SELinux policy, not just the LSM being compiled in |
 | F13 `timer fake` | pending | needs KernelSU present |
 | F14 QEMU | pass | every generic profile with a workspace `Image` passes every gate (table below), including the eight December 2026 Pixel profiles; s24fe and s25edge pass in their own shim runs, while s23 and s23fe stop at F11 as config-blocked; s26u is the only provenance exception, not a binary result |
-| F15 hardware | pass (OnePlus 13, Pixel 10a, Pixel 6a, Pixel 10 Pro, vivo X200 Pro mini) | CPH2653 on `2026-11-27`: first-attempt plant; the `resuid=0/0/0` recorded then predates the uid-2000 rule, so the device run needs one repeat with the current harness before it can be cited as proof. Stallion on `2026-11-28`: KernelSU Manager active in LKM jailbreak mode on `CP3A.261005.005`; no root-shell transcript was captured. Bluejay on `2026-12-04`: shared December `6.1.172` build, KernelSU-Next `v3.4.2 (33355-S)` working. Blazer on `2026-12-04`: December `6.12.81-…-4k` build, same manager result. PD2419 on `2026-12-20`: `6.6.127-…abogki558077879-4k`, KernelSU Manager `v3.3.2 (32767-7)` in jailbreak/LKM mode. The December and vivo runs are manager screenshots only; no device has a 200-run reliability measurement. |
-| F16 app | defer | tables carry `verified in QEMU`, or `tested` where F15 ran (OnePlus 13, Pixel 10a, Pixel 6a, Pixel 10 Pro, vivo X200 Pro mini); other rows flip to `tested` only after their own hardware run |
+| F15 hardware | pass (OnePlus 13, Pixel 10a, Pixel 6a, Pixel 10 Pro, vivo X200 Pro mini, Xiaomi 15T Pro) | CPH2653 on `2026-11-27`: first-attempt plant; the `resuid=0/0/0` recorded then predates the uid-2000 rule, so the device run needs one repeat with the current harness before it can be cited as proof. Stallion on `2026-11-28`: KernelSU Manager active in LKM jailbreak mode on `CP3A.261005.005`; no root-shell transcript was captured. Bluejay on `2026-12-04`: shared December `6.1.172` build, KernelSU-Next `v3.4.2 (33355-S)` working. Blazer on `2026-12-04`: December `6.12.81-…-4k` build, same manager result. PD2419 on `2026-12-20`: `6.6.127-…abogki558077879-4k`, KernelSU Manager `v3.3.2 (32767-7)` in jailbreak/LKM mode. Klimt on `2026-12-20`: shared OS4 `6.6.118-…ab16143355-4k`, the same manager version in jailbreak/LKM mode. The December, vivo and Xiaomi runs are manager screenshots only; no device has a 200-run reliability measurement. |
+| F16 app | defer | tables carry `verified in QEMU`, or `tested` where F15 ran (OnePlus 13, Pixel 10a, Pixel 6a, Pixel 10 Pro, vivo X200 Pro mini, Xiaomi 15T Pro); other rows flip to `tested` only after their own hardware run |
 
 ### F14 — QEMU mass run
 
@@ -3206,6 +3206,29 @@ page size match the running kernel, so the profile that ran is the one in
 line, no 200-run rate — and `Permissive` is settable by any root shell, so
 the F12 row stays `pending`. Only the PD2419 row moves to `tested`; PD2415,
 PD2405 and PD2458 share the kernel but no run of their own.
+
+## Xiaomi 15T Pro (klimt), OS4.0.2.0.XOSMIXM — device gate (2026-12-20)
+
+Second hardware run of the day, same kernel banner as the Xiaomi 15 (`dada`)
+OS4 profile:
+
+- kernel: `6.6.118-android15-8-g0908354dac1b-ab16143355-4k`, the shared OS4
+  payload, so the bundled `6.6.118-…ab16143355-4k` profile selects by release
+  alone;
+- fingerprint: `Xiaomi/klimt_global/klimt:17/CP2A.260605.016/OS4.0.2.0.XOSMIXM:user/release-keys`
+  (Android 17, build `OS4.0.2.0.XOSMIXM`); the screenshot carries no security
+  patch value;
+- KernelSU Manager `v3.3.2 (32767-7)`, `Custom`: `Working [Jailbreak mode]`,
+  `LKM`, SELinux `Enforcing`, seccomp `Filter`.
+
+`Working` is the manager's own `su -c id` result, so the plant, the release
+match and the late-load are proven on the device. The run also confirms the
+known vendor-extension split: `klimt` boots the shared Image without
+`android_arch_task_struct_size`, so the runtime `task_struct_cachep` size
+(`0x12c0`) is what `scan_task_allocs()` matched, not the conf's `0x14c0`.
+It is a manager screenshot like the vivo run: no `resuid` line, no 200-run
+rate, and `Enforcing` means no F12 evidence. Only the `klimt`
+`OS4.0.2.0.XOSMIXM` row moves to `tested`.
 
 ## OPPO A6 Pro 5G (CPH2781), ColorOS 17.0.0.100(EX01) — 6.18.21-android17-5-o-ga78682d7ab51-4k
 
