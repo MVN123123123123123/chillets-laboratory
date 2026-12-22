@@ -47,6 +47,8 @@ is its own profile under `conf/cve-2026-98260/samsung/`.
 | Galaxy A07 | SM-A075F, SM-A075M, SM-A077F | `6.12.69-android16-6` | verified in QEMU |
 | Galaxy A15 | SM-A155F, SM-A155M, SM-A155N | `6.12.69-android16-6` | verified in QEMU |
 | Galaxy A16 | SM-A165F, SM-A165M, SM-A165N | `6.12.69-android16-6` | verified in QEMU |
+| Galaxy A16 | SM-A165F (`A165FXXSCEZL2`) | `6.12.69-android16-6` | verified in QEMU |
+| Galaxy A07 | SM-A075F (`A075FXXS8DZL1`) | `6.12.69-android16-6` | verified in QEMU |
 | Galaxy A17 | SM-A175F, SM-A175N | `6.12.69-android16-6` | verified in QEMU |
 | Galaxy A24 | SM-A245N | `6.12.69-android16-6` | verified in QEMU |
 | Galaxy A57 | SM-A5760, SM-A576B, SM-A576S, SM-A576U, SM-A576W | `6.12.69-android16-6` | verified in QEMU |
@@ -56,6 +58,8 @@ is its own profile under `conf/cve-2026-98260/samsung/`.
 | Galaxy A56 | SM-A5660, SM-A566B, SM-A566E, SM-A566S, SM-A566W | `6.6.127-android15-8` | verified in QEMU |
 | Galaxy S26 FE | SM-S741B | `6.6.127-android15-8` | verified in QEMU |
 | Galaxy S25 Edge | SM-S937B | `6.6.127-android15-8` | verified in QEMU |
+| Galaxy S25 Ultra | SM-S938B (`S938BXXSEDZL1`) | `6.6.127-android15-8` | verified in QEMU |
+| Galaxy S26 | SM-S942U (`S942USQS7BZL5`) | `6.12.69-android16-6` | verified in QEMU |
 | Galaxy A27 | SM-A2760, SM-A276B, SM-A276U | `6.6.118-android15-8` | verified in QEMU |
 | Galaxy A36 | SM-A3660, SM-A366B, SM-A366E, SM-A366N, SM-A366U, SM-A366W | `6.6.118-android15-8` | verified in QEMU |
 | Galaxy S24 FE | SM-S721B | `6.1.162-android14-11` | verified in QEMU |
@@ -104,6 +108,7 @@ is its own profile under `conf/cve-2026-98260/samsung/`.
 |---|---|---|---|
 | Find X9, X9 Pro, X9 (CN), X9 Pro (CN), X9 Ultra | CPH2797, CPH2791, PLG110, PLJ110, CPH2841 | `6.12.69-android16-6-g5fd39602326e-ab16372235-4k` | verified in QEMU |
 | Pad mini | OPD2515 | `6.12.69-android16-6-g242e1a07f878-ab15865446-4k` | untested |
+| OnePlus Pad 2 | OPD2403 | `6.1.157-android14-11-o-g3ea239305afa` | verified in QEMU |
 | Pad mini | OPD2515 | `6.12.58-android16-6-g7704a1ae279b-ab15213644-4k` | untested |
 | Find X8 | CPH2651 | `6.6.118-android15-8-gebdfad32d749-ab15099304-4k` | verified in QEMU |
 | Find X8 Pro, Find X8 (CN), Find X8 Pro (CN), Find X9s, OnePlus 13 | CPH2659, PKB110, PKC110, CPH2671, CPH2653 | `6.6.118-android15-8-gc4127a25dcf3-ab15863337-4k` | verified in QEMU; OnePlus 13 tested 2026-11-27 |

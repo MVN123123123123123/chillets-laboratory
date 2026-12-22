@@ -4265,3 +4265,102 @@ whole banner, so automatic selection correctly refused the phone.
   managers and published to the `ksu` release; symbol audits clean (214
   imports samsung, 235 upstream), vermagic matches the banner.
 - F12/F13 stay pending: no hardware run yet.
+
+## Galaxy A16 (SM-A165F) `A165FXXSCEZL2` and A07 (SM-A075F) `A075FXXS8DZL1` — 6.12.69
+
+Issues #47 (XSG/FWD/TUN `CEZL2`) and #25 (XSG `DZL1`). Both are December
+builds of a model whose shipped profile targets an older binary, and their
+banners pin the whole build code, so automatic selection refused them.
+
+- **F2** fetched with `timerroot-port/samsung/sam_fetch_a.py`, full
+  `vendor_boot` included.
+  A165F `Image`
+  `6dc794bbb5d665636e82af2155bc508b5a76516b5e9f7514d92d4345b2f1f4a7`,
+  `vendor_boot` `a9ad50152eebfceca1691d21bfec3554a433a315cbbacba3eb2aca082dda54d4`;
+  A075F `Image`
+  `e8ac1b0843d880d21d27f5af0e8f9a45afe8ab235dcac3ae00dfaac5b424e332`,
+  `vendor_boot` `1581c0ee8829812c89788bf542cccd5caa99e6fff19ef9f08a381f1df4736a6e`.
+- **F3–F5** both are the same 6.12.69 tree as the shipped profiles, so the
+  geometry is unchanged (0x1640 task, cred `0xb8`, `selinux_blob_off 0x8`,
+  order 1); only the text addresses move: A165F `timer_site
+  0xffffffc0801f56e4`, `defex_creds_hash 0xffffffc0829321e0`; A075F
+  `timer_site 0xffffffc0801f556c`, `defex_creds_hash 0xffffffc08290e1c0`.
+- **F6** `tools/selftest/run.sh` passes.
+- **F7–F11** QEMU, uid 2000, per-device shim from `ladder_a.py` (levels 3,4):
+  both `slabinfo` order 1 obj `0x100`, `ids a=334 f=332 n=1029`, `probe
+  recs=4096 kept=4096`, `leak 512/512`, `verify resuid=0/0/2000`.
+- `port_a_all.py` now writes into `conf/cve-2026-98260/samsung/` and gives a
+  second build of one model its own `-<build>` filename instead of
+  overwriting the first; `gate_a_all.py` picks the conf whose
+  `release_prefix` matches the factory banner rather than guessing the name
+  from the kernel release.
+
+## Galaxy S25 Ultra (SM-S938B) `S938BXXSEDZL1` — `6.6.127-android15-8-p51d15ae-abogkiS938BXXSEDZL1-4k`
+
+Issue #20. The shipped S25 family profile is `p87b1ce1`, whose text addresses
+are its own; this December build is a different payload with a different
+commit, so a separate profile is required (not a relabel).
+
+- **F2** `S938BXXSEDZL1` (EUX) via the FUS path: `Image`
+  `b7e0e95573d0130270607c3691d70271cd999fdaed757f3f8b00ec988d733604`,
+  `vendor_boot` `9487e3f45c6a8481f9c72087f7018896d57842d308b7461ee1835613566a77c3`,
+  banner `…-p51d15ae-abogkiS938BXXSEDZL1-4k`, built Fri Dec 4 05:35:29 UTC 2026.
+- **F3–F5** 115 121 kallsyms symbols, base `0xffffffc080000000`.
+  `timer_site 0xffffffc080196acc` (`p87b1ce1` `…62b0`),
+  `copy_process_low21 0xacc74` (`…c474`), `defex_creds_hash
+  0xffffffc082624f80`. Cred layout is the 6.6 one (0xb8, uid +0x8,
+  security +0x80), `task_cred_off 0x820`, `task_alloc_bytes 0x12c0`.
+- **F6** `tools/selftest/run.sh` passes.
+- **F7–F11** QEMU, uid 2000, shim levels 1,3,4,6: `slabinfo` order 1 obj
+  `0x108`, `ids a=275 f=273 n=1029`, `probe recs=4096 kept=4096`,
+  `leak 512/512`, `verify resuid=0/0/2000`.
+- `finalize-conf.py` gained a family key for `…p51d15ae` and no longer
+  prints a second family sentence when `selinux_blob_off` is 0.
+
+## Galaxy S26 (SM-S942U) `S942USQS7BZL5` — `6.12.69-android16-6-p84ec37b-abogkiS942USQS7BZL5-4k`
+
+Issue #38. The shipped US S26 profile is `pa4ef354` on `BZJA` for
+`SM-S942U1`; this is the `TMB` December build of `SM-S942U`, a different
+payload and a different vendor extension blob.
+
+- **F2** `Image`
+  `7465ab472649324e96274e252bf4b9697faaa482ab598790c50242e86c19f666`,
+  `vendor_boot` checked for `android_arch_task_struct_size=512`, banner built
+  Mon Dec 7 10:52:48 UTC 2026.
+- **F3–F5** 133 563 kallsyms symbols. `timer_site 0xffffffc08037e1a4`,
+  `copy_process_low21 0x1c4580`, `defex_creds_hash 0xffffffc082a334e0`,
+  `task_cred_off 0x900`, `task_alloc_bytes 0x1640` (0x1440 kernel
+  struct plus the 0x200 vendor cap), `selinux_blob_off 0x8`.
+- **F6** `tools/selftest/run.sh` passes.
+- **F7–F11** QEMU, uid 2000, shim levels 1,3,4,6: `slabinfo` order 1 obj
+  `0x100`, `ids a=334 f=332 n=1029`, `probe recs=4096 kept=4096`,
+  `leak 512/512`, `verify resuid=0/0/2000`.
+- `gate-all.sh` lists both new device dirs.
+
+## OnePlus Pad 2 (OPD2403), OxygenOS 17.0.0.101(EX01) — `6.1.157-android14-11-o-g3ea239305afa`
+
+Issue #46, which asked for `g8c36d0738894` (build `OPD2403_16.0.5.1302`).
+OPPO's own update check serves no `OPD2403` package at all, and the reported
+kernel is superseded: the only full package Oxygen Updater indexes for the
+tablet is `OPD2403_11.H.10_3100_202611231802` = `17.0.0.101(EX01)`, whose
+kernel is `g3ea239305afa`. The profile is keyed by `uname -r`, so the
+reported `g8c36d0738894` would need its own boot image; the current build is
+what a tablet on current firmware reports.
+
+- **F2** `fetch_boot.py` grew a `pad2` entry routed through
+  `ota.oxygen_updater("OPD2403EEA", 2)` (full package, 7.35 GB) and
+  `ota.Ota` range extraction: `boot.img` `07e6abba…09af0b89`,
+  `init_boot.img` `39b7ad0b…e6e40e4d8`, `vendor_boot.img`
+  `3d0d09c2…6db7d7084fcb`, `dtbo.img` `88b47758…d941dfd`.
+- Kernel member is a raw `Image` (35 899 904 bytes), banner
+  `Linux version 6.1.157-android14-11-o-g3ea239305afa`, 4K pages.
+- **F3–F5** 100 024 kallsyms symbols, base `0xffffffc008000000`;
+  `timer_site 0xffffffc00844bcac`, `copy_process_low21 0x1ec6b4`,
+  `timer_alloc 0x108`, `pcp_free 1` (6.1), `selinux_blob_off 0x0`,
+  `task_cred_off 0x838`, `task_alloc_bytes 0x12c0` (vendor_boot sets no
+  `android_arch_task_struct_size`).
+- **F6** `tools/selftest/run.sh` passes.
+- **F7–F11** QEMU, uid 2000, factory `Image` via `--image`: `slabinfo` order 1
+  obj `0x108`, `ids a=265 f=263 n=1029`, `probe recs=4096 kept=4096`,
+  `leak 512/512`, `verify resuid=0/0/2000`.
+- F12/F13 stay pending: no hardware run yet.
