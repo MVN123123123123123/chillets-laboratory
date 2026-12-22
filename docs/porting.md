@@ -674,7 +674,13 @@ timer --conf conf/cve-2026-98260/<release>.conf selfcheck
 ```
 
 `target` must print the expected `kernel=`, `profile=` and `timer_site=`.
-`selfcheck` exits non-zero on any invariant failure. Then:
+`selfcheck` exits non-zero on any invariant failure.
+
+On a host without qemu-user the aarch64 binary cannot execute, so run F6
+inside the QEMU boot instead: the initramfs passes `qmode=` straight to the
+timer as an extra mode argument, so `qmode=selfcheck` and an empty mode (with
+a mismatched conf) reproduce `selfcheck` and the wrong-banner refusal in the
+same boot that gates F7–F11. Then:
 
 - hand a **deliberately wrong banner** to the binary and confirm it is refused
   before any kernel access,

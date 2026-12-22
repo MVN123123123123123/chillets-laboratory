@@ -4364,3 +4364,25 @@ what a tablet on current firmware reports.
   obj `0x108`, `ids a=265 f=263 n=1029`, `probe recs=4096 kept=4096`,
   `leak 512/512`, `verify resuid=0/0/2000`.
 - F12/F13 stay pending: no hardware run yet.
+
+## Galaxy F06 (SM-E066B) `E066BXXS9DZK2` — `6.18.21-android17-5-p616b66b-abogkiE066BXXS9DZK2-4k`
+
+Issue #24 asked for `E066BXXU8DZJ7`. That build is no longer served on INS;
+the newest full OTA is `E066BXXS9DZK2` (OS patch 2026-11), so that is what got
+ported.
+
+- **F2** fetched with `timerroot-port/samsung/sam_fetch_a.py`; the AP tar sits
+  behind a 6.1 GB `super.img.lz4`, so the walk needs a large skip budget
+  (~14 min at 7 MB/s). `Image`
+  `292cd7b1430ab39bf3355f663ce1b661c2349b951b1e607ccf900bd5e1d2765e`.
+  No `vendor_boot` in this package, so the vendor task_struct extension is
+  absent (the cache keeps stock 0x1280) — same as the A06/A07 6.18 profiles.
+- **F3–F5** 159 582 kallsyms symbols, base `0xffffffc080000000`;
+  `timer_site 0xffffffc080213bec`, `copy_process_low21 0xf7c08`,
+  `defex_creds_hash 0xffffffc082abf098`, `timer_alloc 0x180` (`k_itimer`
+  0x180, node at 0xe0), `task_cred_off 0x908`, cred 0xb8 with the 8-byte
+  `usage`, `selinux_blob_off 0x10`.
+- **F6** `selfcheck` 0 failures in QEMU, wrong banner refused.
+- **F7–F11** QEMU, uid 2000, shim from `ladder_a.py` (levels 1,2,3,4):
+  `slabinfo` order 1 obj `0x180`, `ids a=320 f=318 n=1053`, `probe
+  recs=4096 kept=4096`, `leak 512/512`, `verify resuid=0/0/2000`.

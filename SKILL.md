@@ -769,6 +769,12 @@ exec'ing `timer`). The uid drop is mandatory: a root run starts with an
 already-uid-0 child, so F11 would pass without the exploit firing. `init` also
 makes tracefs writable by shell; it is not a substitute for the uid drop.
 
+The aarch64 binary does not run on an x86 host (no qemu-user installed), so
+F6's `selfcheck` and the wrong-banner refusal are run inside this same boot:
+`init` passes `qmode=` to `timer` as an extra mode argument, so `qmode=selfcheck`
+runs the self-check and a conf whose `release_prefix` does not match the booted
+banner is refused before any kernel access.
+
 Boot parameters are derived, not guessed:
 
 - `android_arch_task_struct_size=<vendor ext>` — without it `task_struct`

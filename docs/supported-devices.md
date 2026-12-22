@@ -42,6 +42,7 @@ is its own profile under `conf/cve-2026-98260/samsung/`.
 | Device | Model | Kernel | Status |
 |---|---|---|---|
 | Galaxy A06 | SM-A066B, SM-A066E, SM-A066M | `6.18.21-android17-5` | verified in QEMU |
+| Galaxy F06 | SM-E066B (`E066BXXS9DZK2`) | `6.18.21-android17-5` | verified in QEMU |
 | Galaxy A07 | SM-A076B, SM-A076E, SM-A076M | `6.18.21-android17-5` | verified in QEMU |
 | Galaxy A15 | SM-A1560, SM-A156B, SM-A156E, SM-A156L, SM-A156M, SM-A156U, SM-A156W | `6.18.21-android17-5` | verified in QEMU |
 | Galaxy A07 | SM-A075F, SM-A075M, SM-A077F | `6.12.69-android16-6` | verified in QEMU |
