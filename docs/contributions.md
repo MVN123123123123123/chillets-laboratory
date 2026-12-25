@@ -77,6 +77,9 @@ profiles from `rikumi/TimerRoot`. the Samsung profiles are mostly self-ported.
 
 ## License notes
 
-The app code in this repository is MIT. The exploit keeps its authors' MIT
-license. Shizuku and Shizuku-API are Apache-2.0. KernelSU and its variants are
-GPL-2.0. See [LICENSE](../LICENSE) for the app license text.
+Chillet's Laboratory is licensed under GPL-3.0-or-later. Upstream code and
+third-party components keep their original licenses: the CVE-2026-98260
+exploit lineage is MIT, DirtyWrap is GPL-2.0 (the prebuilt blobs keep their
+upstream licences), Shizuku and Shizuku-API are Apache-2.0, and KernelSU and
+its variants are GPL-2.0. See [LICENSE](../LICENSE) for the project license
+text.

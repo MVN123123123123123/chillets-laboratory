@@ -81,6 +81,7 @@ in [Installation -> Safety](docs/installation.md#safety).
 
 ## License
 
-MIT for the app code in this repository. The exploit binary and the Shizuku API
-keep their own licenses; see [LICENSE](LICENSE) and
+Chillet's Laboratory is licensed under the GNU General Public License v3.0
+or (at your option) any later version (GPL-3.0-or-later). Third-party
+components and upstream code keep their own licenses; see [LICENSE](LICENSE) and
 [Contributions](docs/contributions.md#license-notes).
