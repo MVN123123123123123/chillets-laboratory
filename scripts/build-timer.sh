@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Build the exploit binary. The timer endgame (CVE-2026-98260) is built alone
-# by default; --with-dirtywrap adds the DirtyWrap endgame (CVE-2026-145930)
-# into the same static aarch64 binary.
+# by default; --with-dirtywrap adds the DirtyWrap endgame (CVE-2026-145930) and
+# --with-uar466 adds CVE-2026-143466, all into the same static aarch64 binary.
 #
-#   scripts/build-timer.sh [--with-dirtywrap|--without-dirtywrap] [-o OUT] [extra clang flags]
+#   scripts/build-timer.sh [--with-dirtywrap|--without-dirtywrap]
+#                          [--with-uar466|--without-uar466] [-o OUT]
+#                          [extra clang flags]
 #
 # Flags match the release workflow exactly (-O2, function/data sections,
 # --gc-sections, -g, -static, -pthread).  Any extra flags (for example the
@@ -16,12 +18,15 @@ NDK="${NDK:-${ANDROID_NDK_HOME:-/opt/android-sdk/ndk/29.0.14206865}}"
 CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang"
 OUT="$ROOT/timer"
 WITH_DW=0
+WITH_UAR=0
 EXTRA=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --with-dirtywrap) WITH_DW=1; shift ;;
         --without-dirtywrap) WITH_DW=0; shift ;;
+        --with-uar466) WITH_UAR=1; shift ;;
+        --without-uar466) WITH_UAR=0; shift ;;
         -o) OUT="$2"; shift 2 ;;
         -*) EXTRA="$EXTRA $1"; shift ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -88,6 +93,34 @@ else
     DW_OBJS=""
 fi
 
+# CVE-2026-143466 (IPv6 ADDRFORM). One engine, one profile per build: every
+# kernel constant the engine reads is a profile field, so this endgame is
+# linked without any generated header.
+UAR="$ROOT/p7a/uar466"
+if [ "$WITH_UAR" = 1 ] && [ -d "$UAR/src" ]; then
+    "$CC" $CFLAGS $EXTRA -I"$UAR" -I"$UAR/params" \
+        -c "$UAR/src/uar_143466_lpe.c" -o "$WORK/uar466_engine.o"
+    "$CC" $CFLAGS $EXTRA -I"$UAR" -I"$UAR/params" \
+        -c "$UAR/params/uar466_params.c" -o "$WORK/uar466_params.o"
+    "$CC" $CFLAGS $EXTRA -I"$UAR" -I"$UAR/params" -I"$ROOT/p7a" \
+        -c "$UAR/uar466_endgame.c" -o "$WORK/uar466_endgame.o"
+    # The entry compiles with the define so its own copy of the exploit list
+    # names this endgame; dispatch.c is built later and sees it too.
+    DEFINE="$DEFINE -DTIMER_WITH_UAR466"
+    "$CC" $CFLAGS $EXTRA $DEFINE -I"$UAR" -I"$UAR/params" -I"$ROOT/p7a" \
+        -c "$UAR/uar466_entry.c" -o "$WORK/uar466_entry.o"
+    UAR_OBJS="$WORK/uar466_engine.o $WORK/uar466_params.o"
+    UAR_OBJS="$UAR_OBJS $WORK/uar466_entry.o $WORK/uar466_endgame.o"
+else
+    if [ "$WITH_UAR" = 1 ]; then
+        echo "note: p7a/uar466/src is absent; leaving it out" >&2
+    else
+        echo "note: CVE-2026-143466 is off by default; pass --with-uar466" \
+             "to include it" >&2
+    fi
+    UAR_OBJS=""
+fi
+
 # The timer objects are compiled from the repo root with relative source
 # paths, so DW_AT_name stays the "p7a/timer_p7a.c" the CI asset records.
 (
@@ -99,7 +132,7 @@ fi
 )
 
 "$CC" $LDFLAGS $DEFINE -Wl,-z,max-page-size=16384 \
-    -o "$OUT" "$WORK/timer.o" "$WORK/dispatch.o" $DW_OBJS
+    -o "$OUT" "$WORK/timer.o" "$WORK/dispatch.o" $DW_OBJS $UAR_OBJS
 
 # The DirtyWrap record geometry, relocation filter and ELF planner are pure
 # logic, so they are checked on the host before the binary is called built.

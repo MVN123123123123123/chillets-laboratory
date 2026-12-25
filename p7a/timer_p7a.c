@@ -3125,15 +3125,17 @@ static int resolve_ksu_manager(char *pkg, size_t pkg_len,
     return 0;
 }
 
-/* GhostLock's final stage, reduced to its root-child handoff. */
-static void write_ksu_script(void)
+/*
+ * GhostLock's final stage, reduced to its root-child handoff.
+ *
+ * The KMI is a parameter rather than g_cfg.ksu_kmi so another endgame can
+ * reuse the stage: a DirtyWrap or CVE-2026-143466 profile names its own
+ * module family and must not inherit the timer's.
+ *
+ * Returns 1 when /data/local/tmp/ksu_stage.sh is in place.
+ */
+int timer_ksu_stage_write(const char *ksu_kmi)
 {
-    if (g_samsung_stage)
-    {
-        write_ksu_script_samsung();
-        return;
-    }
-
     static const char script_head[] =
         "#!/system/bin/sh\n"
         "echo \"[ksu] start uid=$(id -u) selinux=$(getenforce)\"\n"
@@ -3348,10 +3350,10 @@ static void write_ksu_script(void)
                   O_WRONLY | O_CREAT | O_TRUNC, 0755);
 
     if (fd < 0)
-        return;
+        return 0;
     (void)!write(fd, script_head, sizeof(script_head) - 1);
     (void)!write(fd, "KMI=", 4);
-    (void)!write(fd, g_cfg.ksu_kmi, strlen(g_cfg.ksu_kmi));
+    (void)!write(fd, ksu_kmi, strlen(ksu_kmi));
     (void)!write(fd, "\n", 1);
     {
         char mgr_pkg[96], mgr_ksud[512], mgr_apk[512];
@@ -3370,6 +3372,18 @@ static void write_ksu_script(void)
     (void)!write(fd, script_tail, sizeof(script_tail) - 1);
     close(fd);
     (void)chmod("/data/local/tmp/ksu_stage.sh", 0755);
+    return 1;
+}
+
+/* The timer's own bridge: keeps the Samsung variant for the S26 profile. */
+static void write_ksu_script(void)
+{
+    if (g_samsung_stage)
+    {
+        write_ksu_script_samsung();
+        return;
+    }
+    (void)timer_ksu_stage_write(g_cfg.ksu_kmi);
 }
 
 static int read_panic_on_warn(void)

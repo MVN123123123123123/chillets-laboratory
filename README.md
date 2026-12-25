@@ -1,9 +1,15 @@
 # Chillet's Laboratory
 
+**this project is aim to broaden access to upstream exploit**
+
+*yes, i still do some small research on exploits myself, but don't expect much bs*
+
 A lab for testing CVE exploit temp roots on Android, not just the current UAF
 exploit. Ehh, more like a one-person lab, but don't mind that. It started as a fork of TimerRoot, the one-tap app for
 CVE-2026-98260, and keeps that exploit while it grows into a place for
 other temp-root and KernelSU late-load research.
+
+
 
 The name comes from Chillet, my favourite Pal in Palworld. Nothing deeper
 than that.
@@ -29,8 +35,9 @@ UI, state detection, Shizuku plumbing and boot automation.
 
 | exploit | status |
 |---|---|
-| TimerRoot | matured, 90% working |
+| TimerRoot | matured, 95% working, about to go in maintence mode (no more profiles, only bug fixes) |
 | DirtyWarp | experimental, switched off in this build |
+| UAR (2026-143466) | experimental. |
 
 What it does:
 

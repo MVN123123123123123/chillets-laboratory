@@ -6,8 +6,9 @@
  * profile's own "exploit" key, so the app never has to know a second CLI and a
  * profile can never be read by the wrong loader.
  *
- *   exploit = "cve-2026-98260"   POSIX CPU timer UAF  -> timer_main()
- *   exploit = "cve-2026-145930"  kTLS page-cache write -> dw_root_main()
+ *   exploit = "cve-2026-98260"   POSIX CPU timer UAF     -> timer_main()
+ *   exploit = "cve-2026-145930"  kTLS page-cache write    -> dw_root_main()
+ *   exploit = "cve-2026-143466"  IPv6 ADDRFORM stale pinfo -> uar466_main()
  *
  * A profile without the key is the timer one: that is what every profile
  * written before the multi-exploit layout says, and the timer existed first.
@@ -27,6 +28,9 @@ int timer_main(int argc, char **argv);
 
 #ifdef TIMER_WITH_DIRTYWRAP
 int dw_root_main(int argc, char **argv);
+#endif
+#ifdef TIMER_WITH_UAR466
+int uar466_main(int argc, char **argv);
 #endif
 
 /* The literal the app byte-scans to learn which endgames this binary has.
@@ -85,7 +89,10 @@ static void conf_exploit(const char *path, char *out, size_t n) {
     }
 }
 
-static int wants_dirtywrap(int argc, char **argv) {
+/* The --exploit value, a short alias, or the profile's own key.  Each loader
+ * gets the same rule so one mistyped flag cannot reach a different endgame. */
+static int wants_endgame(int argc, char **argv, const char *id,
+                         const char *alias) {
     const char *conf = NULL;
     const char *want = NULL;
 
@@ -96,11 +103,11 @@ static int wants_dirtywrap(int argc, char **argv) {
             want = argv[++i];
     }
     if (want)
-        return !strcmp(want, DIRTYWRAP_EXPLOIT_ID) || !strcmp(want, "dirtywrap");
+        return !strcmp(want, id) || !strcmp(want, alias);
     if (conf) {
-        char id[64];
-        conf_exploit(conf, id, sizeof(id));
-        return !strcmp(id, DIRTYWRAP_EXPLOIT_ID);
+        char got[64];
+        conf_exploit(conf, got, sizeof(got));
+        return !strcmp(got, id);
     }
     return 0;
 }
@@ -118,6 +125,14 @@ int main(int argc, char **argv) {
      * "dw" as the first argument keeps the exploit usable by hand from adb
      * without a profile, mirroring how the timer takes "kopatch".
      */
+    if (argc > 1 && !strcmp(argv[1], "uar466")) {
+#ifdef TIMER_WITH_UAR466
+        return uar466_main(argc - 1, argv + 1);
+#else
+        fprintf(stderr, "this build has no CVE-2026-143466 endgame\n");
+        return 2;
+#endif
+    }
     if (argc > 1 && !strcmp(argv[1], "dw")) {
 #ifdef TIMER_WITH_DIRTYWRAP
         return dw_root_main(argc - 1, argv + 1);
@@ -126,12 +141,22 @@ int main(int argc, char **argv) {
         return 2;
 #endif
     }
-    if (wants_dirtywrap(argc, argv)) {
+    if (wants_endgame(argc, argv, DIRTYWRAP_EXPLOIT_ID, "dirtywrap")) {
 #ifdef TIMER_WITH_DIRTYWRAP
         return dw_root_main(argc, argv);
 #else
         fprintf(stderr,
                 "[-] this profile is for " DIRTYWRAP_EXPLOIT_ID ", but this"
+                " binary was built without it\n");
+        return 2;
+#endif
+    }
+    if (wants_endgame(argc, argv, UAR466_EXPLOIT_ID, "uar466")) {
+#ifdef TIMER_WITH_UAR466
+        return uar466_main(argc, argv);
+#else
+        fprintf(stderr,
+                "[-] this profile is for " UAR466_EXPLOIT_ID ", but this"
                 " binary was built without it\n");
         return 2;
 #endif
