@@ -1130,7 +1130,10 @@ step, so other vendors are unchanged):
   `hooks_defend.ko` is present in the vendor ramdisk (X Fold5).
 
 `derive_conf.py --vivo` emits these from the build's own kallsyms/BTF (it also
-auto-detects `vr.ko` when `--vendor-boot` is passed). `CVE_KSU_MODE=1` runs
+auto-detects `vr.ko` when `--vendor-boot` is passed). A profile derived from a
+non-vivo device that shares the same kernel build can still boot `vr.ko`;
+add `vr_tp_sys_exit_funcs` from that kernel's `__tracepoint_sys_exit` +
+BTF `tracepoint.funcs`. `CVE_KSU_MODE=1` runs
 the LKM endgame (patched module + guard clears + `finit_module`); plain
 `shell` mode only needs `vr_tp_sys_exit_funcs`.
 
@@ -1171,6 +1174,11 @@ path's `posix_cpu_timers_exit` can dequeue the victim's timer before SIGKILL,
 so no `rb_erase` runs on the payload even though the plant reports a hit):
 release the unpinned pool and retry the `fake_cred` plant with a fresh
 victim. When the swap sticks with a non-zero uid/euid, repair them in place.
+
+Clear SELinux enforcing before the first probe after a fake-cred plant: the
+fake cred carries `selinux_sid_kernel`, so while enforcing the child is denied
+use of its shell-created status/log fds (`scontext=u:r:kernel:s0`) and exits
+134 without emitting a probe line.
 
 `usage` is set to 1 so `rb_next` stops at the fake cred's NULL parent. Do not
 "fix" it to the low 32 bits of the address.
@@ -1236,7 +1244,7 @@ Grep the log; each line maps to one cause.
 | `not euid 0; not running a shell` | neither the euid plant nor the `setuid(0)` fallback produced euid 0 | check `cred_euid_off` in the conf (must be `cred_uid_off + 0x10`) |
 | `child died before it could report` + `child exit status=0` | the child was killed inside the credential endgame without a signal exit. On BBK/vivo builds this is a vendor root guard (secureguard family) reacting to a `setuid`-style transition; the current binary avoids it by planting `euid`, so seeing it means the binary is old or the euid plant missed and the fallback ran | use a binary with the two-word endgame; if it persists, the guard is triggered by something else — collect the bundle |
 | `KSU_STALE` | module uapi ≠ manager uapi | reboot, matching manager |
-| `KSU_MISSING` | no manager found, `ksu_kmi` wrong, or the load itself failed. `rc=0` does **not** mean loaded: KernelSU ≥ 3.3.0 daemonizes first, so `init_module` runs in a detached grandchild and errors reach logcat only. The stage copies that into the run log as `[ksu] logcat …` / `[ksu] kmsg …` and the app quotes the first load-failure line | `Unknown symbol …` = module built for another banner; `no symbol version for` / `vermagic` = wrong `.ko` for this kernel; `kptr_restrict=2` with no loader line = kallsyms addresses were zeroed, so ksuinit had nothing to relocate against |
+| `KSU_MISSING` | no manager found, `ksu_kmi` wrong, or the load itself failed. `rc=0` does **not** mean loaded: KernelSU ≥ 3.3.0 daemonizes first, so `init_module` runs in a detached grandchild and errors reach logcat only. The stage copies that into the run log as `[ksu] logcat …` / `[ksu] kmsg …` and the app quotes the first load-failure line; it also writes `/proc/sys/kernel/kptr_restrict=0` before late-load so kallsyms addresses stay readable | `Unknown symbol …` = module built for another banner; `no symbol version for` / `vermagic` = wrong `.ko` for this kernel; `kptr_restrict=2` with no loader line = kallsyms addresses were zeroed, so ksuinit had nothing to relocate against |
 | `[ksu] waiting for the module (Ns)` for the whole window, then `KSU_MISSING` | the detached loader is still going or died; the line is a heartbeat, not an error | compare with the `[ksu] logcat` block that follows it |
 | `[!] selinux verify miss enforce=1 plant=n` (then `[!] no verified selinux plant`) | the plant landed but `/sys/fs/selinux/enforce` still reads 1 after all six tries, so the profile's `selinux_state` target is wrong for this image. The classifier calls this `ksu_selinux_plant_failed`, structural | re-derive `selinux_state`; do not retry, no retry can fix a wrong target |
 | `[!] no verified selinux plant` **without** any verify miss above it | every plant lost its free race, so nothing was proved about the target. Classified `ksu_selinux_plant_exhausted`, racy | expected noise; if all six fail on a real device, check spray/settle before touching the conf |

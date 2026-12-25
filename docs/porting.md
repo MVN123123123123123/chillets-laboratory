@@ -1107,7 +1107,7 @@ is still made permissive.
 `late-load rc=0` means the CLI accepted the invocation, not that the module
 loaded: KernelSU ≥ 3.3.0 daemonizes first, so `init_module` runs in a detached
 grandchild with stdout on `/dev/null` and errors reach logcat under `KernelSU`
-only. When the module does not appear in `/proc/modules` the stage copies
+only. The stage clears `kptr_restrict` to 0 before late-load. When the module does not appear in `/proc/modules` the stage copies
 `logcat -d -s KernelSU` and the matching `dmesg` lines into the run log as
 `[ksu] logcat …` / `[ksu] kmsg …`. The module resolves its unexported imports
 (`commit_creds`, `kallsyms_lookup_name`, `selinux_state`, …) through
@@ -1169,9 +1169,12 @@ depend on the channel, so both APKs read one manifest.
   no longer names, which is what removes a stale name after a rename.
 
 The endgame is a five-plant chain: DEFEX hash → fake cred → SELinux state →
-uid/euid repair → init-domain switch. Misses are expected and must be
-recoverable; the pool holding a landed fake cred is pinned, and later stages
-run on a fresh pool. In the `fake` child, `fork()` before any `setuid()`:
+uid/euid repair → init-domain switch. Clear SELinux enforcing before the first
+post-plant probe: the fake cred has `selinux_sid_kernel`, so while enforcing
+the child cannot use its shell-created pipe and exits before reporting.
+Misses are expected and must be recoverable; the pool holding a landed fake
+cred is pinned, and later stages run on a fresh pool. In the `fake` child,
+`fork()` before any `setuid()`:
 `task->cred` is fake while `task->real_cred` is original, and `commit_creds()`
 will `BUG_ON` on the mismatch. `copy_creds()` gives the worker a matching pair
 and a real SELinux blob.
