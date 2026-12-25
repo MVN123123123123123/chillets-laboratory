@@ -1162,6 +1162,16 @@ without loading. Repair `uid` and `euid` after the erase on **every** fake-cred
 path, not only the Samsung one. The clobber comes from the erase's addresses,
 not from the cred layout, so re-deriving offsets will not remove it.
 
+The fake plant replaces `task->cred` only, so `/proc/<pid>/status` still shows
+the original uid; the child is the ground truth. The fake child reports
+`getuid()/geteuid()` on the status pipe and blocks on the go pipe again; the
+parent sends `'P'` to re-probe and `'A'` to proceed. When the probe still
+shows the original uid, the plant did not stick (on Samsung 6.18.21 the exec
+path's `posix_cpu_timers_exit` can dequeue the victim's timer before SIGKILL,
+so no `rb_erase` runs on the payload even though the plant reports a hit):
+release the unpinned pool and retry the `fake_cred` plant with a fresh
+victim. When the swap sticks with a non-zero uid/euid, repair them in place.
+
 `usage` is set to 1 so `rb_next` stops at the fake cred's NULL parent. Do not
 "fix" it to the low 32 bits of the address.
 
