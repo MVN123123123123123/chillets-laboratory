@@ -1139,6 +1139,10 @@ sacrificial writes before writing the cred, and on clearing `SECBIT_NOROOT`
 (`securebits` `0x2f -> 0x2e`) so capabilities survive `setuid(0)` plus exec.
 Validated on Pixel 7a (`lynx`, `6.1.172-android14-11-g8d0115b07367-ab16385437`).
 
+Skip the SELinux write if `enforce` is already `0`: subtracting 1 again from
+the 32-bit word borrows into `checkreqprot`/`initialized`, breaking
+`getpeercon()` and making `sys.powerctl` (and thus `adb reboot`) fail.
+
 ## Samsung profiles in brief
 
 Samsung profiles live in `conf/cve-2026-98260/samsung/` and need a few extra fields:

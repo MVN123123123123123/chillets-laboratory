@@ -985,6 +985,9 @@ writes to a scratch word first to reset the slot, then write
 so `setuid(0)` followed by exec lets `handle_privileged_root()` rebuild
 permitted from `cap_bset | cap_inheritable`; without that, exec drops the
 caps to zero.
+Skip the SELinux write when `enforce` already reads `0`: the wfree write is a
+32-bit subtract, so a second run borrows into `checkreqprot`/`initialized` and
+breaks `getpeercon()` (property sets, including `sys.powerctl`, then fail).
 
 ---
 
