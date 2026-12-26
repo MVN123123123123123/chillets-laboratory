@@ -23,12 +23,13 @@ conf/cve-2026-98260/6.6.118-android15-8-g0908354dac1b-ab16143355-4k.conf
 ```
 
 The directory names the CVE the profile exploits. `conf/cve-2026-98260/` holds
-the POSIX CPU timer profiles this document is about; `conf/cve-2026-145930/`
-holds the kTLS (DirtyWrap) ones. Every profile carries an `exploit = "…"` key so
-the binary knows which endgame to run. DirtyWrap is switched off in this build
-(`ProfileRules.DIRTYWRAP_ENABLED`, and no `--with-dirtywrap`), so only the
-timer profiles are selected; a DirtyWrap profile is kept so it can be turned
-back on without re-deriving it.
+the POSIX CPU timer profiles this document is about; `conf/cve-2026-143466/`
+holds the IPv6 `ADDRFORM` UAR (UAR466) ones; `conf/cve-2026-145930/` holds
+the kTLS (DirtyWrap) ones. Every profile carries an `exploit = "…"` key so the
+binary knows which endgame to run. DirtyWrap is switched off in this build
+(`ProfileRules.DIRTYWRAP_ENABLED`, and no `--with-dirtywrap`), so only timer
+and UAR466 profiles are selected; a DirtyWrap profile is kept so it can be
+turned back on without re-deriving it.
 
 The app picks the profile at runtime by comparing `uname -r`, plus the page
 size when two builds share a release string. If nothing matches, it refuses to
@@ -1112,6 +1113,31 @@ only. The stage clears `kptr_restrict` to 0 before late-load. When the module do
 `[ksu] logcat …` / `[ksu] kmsg …`. The module resolves its unexported imports
 (`commit_creds`, `kallsyms_lookup_name`, `selinux_state`, …) through
 `/proc/kallsyms`, so `kptr_restrict=2` fails the load with no loader output.
+
+## UAR466 profiles in brief
+
+`conf/cve-2026-143466/` holds the IPv6 `ADDRFORM` UAR profiles (CVE-2026-143466).
+The engine is `p7a/uar466/`; build it with `--with-uar466`. Derive a profile
+with:
+
+```sh
+scripts/derive_conf.py --image Image --uar466 \
+    --uar-event-kmem-cache-alloc 257 --uar-event-mm-page-alloc 263 \
+    --uar-event-inet-sock-set-state 984 \
+    --device "Google Pixel 7a (lynx)" \
+    --output conf/cve-2026-143466/<release>.conf
+```
+
+Addresses, BTF offsets, sizes and the fake-object layout are derived from the
+Image/vmlinux. The three trace event ids, `uds_order`/`uds_gfp` and the TCPv6
+slab order are read from the device (tracefs event `id`, a
+`kmem:mm_page_alloc` record, `/proc/slabinfo`). `prepare_creds_callsite_off` is
+the return address after the `kmem_cache_alloc` call.
+
+The capability endgame relies on resetting `proto->per_cpu_fw_alloc` with two
+sacrificial writes before writing the cred, and on clearing `SECBIT_NOROOT`
+(`securebits` `0x2f -> 0x2e`) so capabilities survive `setuid(0)` plus exec.
+Validated on Pixel 7a (`lynx`, `6.1.172-android14-11-g8d0115b07367-ab16385437`).
 
 ## Samsung profiles in brief
 

@@ -589,6 +589,14 @@ public final class ProfileRulesTest {
                         == ProfileRules.DIRTYWRAP_ENABLED);
         check("the timer exploit is always enabled",
                 ProfileRules.exploitEnabled(ProfileRules.EXPLOIT_TIMER));
+        check("UAR466 is always enabled",
+                ProfileRules.exploitEnabled(ProfileRules.EXPLOIT_UAR466));
+        check("a timer choice excludes UAR466",
+                !ProfileRules.exploitAllowed(ProfileRules.EXPLOIT_TIMER,
+                        ProfileRules.EXPLOIT_UAR466));
+        check("a UAR466 choice allows UAR466",
+                ProfileRules.exploitAllowed(ProfileRules.EXPLOIT_UAR466,
+                        ProfileRules.EXPLOIT_UAR466));
         check("no choice allows the timer exploit",
                 ProfileRules.exploitAllowed(null, ProfileRules.EXPLOIT_TIMER)
                         && ProfileRules.exploitAllowed("",
@@ -625,6 +633,17 @@ public final class ProfileRulesTest {
         wrongVermagic.put("tls_vermagic", "6.6.127-android15-8-abc-4k SMP");
         check("a tls module from another banner is refused",
                 ProfileRules.validate(wrongVermagic) != null);
+
+        Map<String, String> uar = new HashMap<>();
+        uar.put("exploit", ProfileRules.EXPLOIT_UAR466);
+        uar.put("release", "6.1.172-android14-11-abc");
+        uar.put("ksu_kmi", "android14-6.1");
+        uar.put("page_size", "4096");
+        check("a UAR466 profile without its geometry is refused",
+                ProfileRules.validate(uar) != null);
+        uar.put("sock_rfree_jt", "0xffffffc008d2c9ec");
+        check("a UAR466 profile missing the other keys is still refused",
+                ProfileRules.validate(uar) != null);
 
         Map<String, String> unknown = new HashMap<>(dw);
         unknown.put("exploit", "cve-1999-0001");

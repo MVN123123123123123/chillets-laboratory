@@ -36,6 +36,7 @@ struct uar466_kp {
     unsigned long selinux_state;
     unsigned long init_task;
     unsigned long prepare_creds;
+    unsigned long tcp_memory_per_cpu_fw_alloc;
     unsigned long ctl_entry;
     unsigned long ctl_data;
 
@@ -81,6 +82,9 @@ struct uar466_kp {
     unsigned int off_cred_fsgid;
     unsigned int off_cred_cap_prm;
     unsigned int off_cred_cap_eff;
+    unsigned int off_cred_cap_bset;
+    unsigned int off_cred_cap_inh;
+    unsigned int off_cred_securebits;
     unsigned int off_ctl_data;
     unsigned int off_ctl_data_hi;
 
@@ -90,6 +94,7 @@ struct uar466_kp {
     unsigned int off_sock_sk_forward_alloc;
     unsigned int off_sock_sk_wmem_alloc;
     unsigned int off_proto_memory_allocated;
+    unsigned int off_proto_per_cpu_fw_alloc;
     unsigned int off_skb_sk;
     unsigned int off_skb_destructor;
     unsigned int off_skb_truesize;
@@ -140,6 +145,7 @@ extern struct uar466_kp uar466_kp;
 #define KP_SELINUX_STATE (uar466_kp.selinux_state)
 #define KP_INIT_TASK (uar466_kp.init_task)
 #define KP_PREPARE_CREDS (uar466_kp.prepare_creds)
+#define KP_TCP_MEMORY_PER_CPU_FW_ALLOC (uar466_kp.tcp_memory_per_cpu_fw_alloc)
 #define KP_CTL_ENTRY (uar466_kp.ctl_entry)
 #define KP_CTL_DATA (uar466_kp.ctl_data)
 
@@ -184,6 +190,9 @@ extern struct uar466_kp uar466_kp;
 #define KP_OFF_CRED_FSGID (uar466_kp.off_cred_fsgid)
 #define KP_OFF_CRED_CAP_PRM (uar466_kp.off_cred_cap_prm)
 #define KP_OFF_CRED_CAP_EFF (uar466_kp.off_cred_cap_eff)
+#define KP_OFF_CRED_CAP_BSET (uar466_kp.off_cred_cap_bset)
+#define KP_OFF_CRED_CAP_INH (uar466_kp.off_cred_cap_inh)
+#define KP_OFF_CRED_SECUREBITS (uar466_kp.off_cred_securebits)
 #define KP_OFF_CTL_DATA (uar466_kp.off_ctl_data)
 #define KP_OFF_CTL_DATA_HI (uar466_kp.off_ctl_data_hi)
 
@@ -192,6 +201,7 @@ extern struct uar466_kp uar466_kp;
 #define KP_OFF_SOCK_SK_FORWARD_ALLOC (uar466_kp.off_sock_sk_forward_alloc)
 #define KP_OFF_SOCK_SK_WMEM_ALLOC (uar466_kp.off_sock_sk_wmem_alloc)
 #define KP_OFF_PROTO_MEMORY_ALLOCATED (uar466_kp.off_proto_memory_allocated)
+#define KP_OFF_PROTO_PER_CPU_FW_ALLOC (uar466_kp.off_proto_per_cpu_fw_alloc)
 #define KP_OFF_SKB_SK (uar466_kp.off_skb_sk)
 #define KP_OFF_SKB_DESTRUCTOR (uar466_kp.off_skb_destructor)
 #define KP_OFF_SKB_TRUESIZE (uar466_kp.off_skb_truesize)

@@ -80,12 +80,14 @@ public class UserService extends IUserService.Stub {
     /**
      * Tie-break between exploits that both match a kernel, most preferred
      * first. The timer exploit comes first because it is the one with a proven
-     * endgame on the most builds; DirtyWrap still wins for any kernel that has
-     * no timer profile, and a pinned profile always wins over both. An exploit
-     * switched off in {@link ProfileRules#exploitEnabled} is never a candidate.
+     * endgame on the most builds; UAR466 follows for the builds it was ported
+     * to; DirtyWrap still wins for any kernel that has no profile for either,
+     * and a pinned profile always wins over all of them. An exploit switched
+     * off in {@link ProfileRules#exploitEnabled} is never a candidate.
      */
     private static final String[] EXPLOIT_PREFERENCE = {
-            ProfileRules.EXPLOIT_TIMER, ProfileRules.EXPLOIT_DIRTYWRAP };
+            ProfileRules.EXPLOIT_TIMER, ProfileRules.EXPLOIT_UAR466,
+            ProfileRules.EXPLOIT_DIRTYWRAP };
     /**
      * Profiles pushed by the app live here, next to the APK-published set.
      * install() wipes {@link #CONF_DIR} and republishes the assets, so this

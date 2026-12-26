@@ -2758,6 +2758,9 @@ public class MainActivity extends Activity {
         actions.add(ProfileRules.EXPLOIT_TIMER);
         items.add(selectMark(ProfileRules.EXPLOIT_TIMER, choice)
                 + "Use the timer exploit (" + ProfileRules.EXPLOIT_TIMER + ")");
+        actions.add(ProfileRules.EXPLOIT_UAR466);
+        items.add(selectMark(ProfileRules.EXPLOIT_UAR466, choice)
+                + "Use UAR466 (" + ProfileRules.EXPLOIT_UAR466 + ")");
         if (dirtywrap) {
             actions.add(ProfileRules.EXPLOIT_DIRTYWRAP);
             items.add(selectMark(ProfileRules.EXPLOIT_DIRTYWRAP, choice)
@@ -2798,14 +2801,17 @@ public class MainActivity extends Activity {
         if (choice == null) {
             current = ProfileRules.exploitEnabled(ProfileRules.EXPLOIT_DIRTYWRAP)
                     ? "Automatic: the merged binary runs the timer endgame"
-                            + " first and DirtyWrap for kernels with no timer"
-                            + " profile."
-                    : "Automatic: the timer endgame. DirtyWrap is switched off"
-                            + " in this build.";
+                            + " first, UAR466 for its profiles, and DirtyWrap"
+                            + " for kernels with no profile for either."
+                    : "Automatic: the timer endgame first, then UAR466. DirtyWrap"
+                            + " is switched off in this build.";
         } else if (ProfileRules.EXPLOIT_DIRTYWRAP.equals(choice)) {
             current = "Selected: DirtyWrap. It needs CONFIG_TLS on the kernel"
                     + " and the matching tls.ko on the device; a kernel with"
                     + " no DirtyWrap profile cannot run it.";
+        } else if (ProfileRules.EXPLOIT_UAR466.equals(choice)) {
+            current = "Selected: UAR466. The IPv6 ADDRFORM UAR kernel profile"
+                    + " set.";
         } else {
             current = "Selected: timer. The original kernel profile set.";
         }
@@ -2845,8 +2851,7 @@ public class MainActivity extends Activity {
             }
             AutoRoot.setExploitChoice(this, id);
             String label = id == null ? "automatic"
-                    : ProfileRules.EXPLOIT_DIRTYWRAP.equals(id)
-                            ? "DirtyWrap" : "timer";
+                    : profileExploitLabel(id);
             addLog("exploit choice: " + label
                     + (id == null ? "" : " (" + id + ")"));
             applySamsungModeToService();
@@ -2913,9 +2918,10 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         if (choice == null) {
             sb.append(ProfileRules.exploitEnabled(ProfileRules.EXPLOIT_DIRTYWRAP)
-                    ? "Exploit: automatic (timer first, DirtyWrap as fallback)."
-                    : "Exploit: automatic (timer only; DirtyWrap is switched"
-                            + " off).");
+                    ? "Exploit: automatic (timer first, UAR466 second,"
+                            + " DirtyWrap as fallback)."
+                    : "Exploit: automatic (timer first, UAR466 second;"
+                            + " DirtyWrap is switched off).");
         } else {
             sb.append("Exploit: ")
                     .append(profileExploitLabel(choice))
@@ -4295,14 +4301,23 @@ public class MainActivity extends Activity {
 
     /** How the UI names an exploit, for sentences about the choice. */
     private static String profileExploitLabel(String exploit) {
-        return ProfileRules.EXPLOIT_DIRTYWRAP.equals(exploit)
-                ? "DirtyWrap" : "timer";
+        if (ProfileRules.EXPLOIT_DIRTYWRAP.equals(exploit)) {
+            return "DirtyWrap";
+        }
+        if (ProfileRules.EXPLOIT_UAR466.equals(exploit)) {
+            return "UAR466";
+        }
+        return "timer";
     }
 
     /** One line on what the exploit a group belongs to does. */
     private static String exploitHint(String exploit) {
         if (ProfileRules.EXPLOIT_TIMER.equals(exploit)) {
             return "POSIX CPU timer UAF: the original kernel profile set.";
+        }
+        if (ProfileRules.EXPLOIT_UAR466.equals(exploit)) {
+            return "IPv6 ADDRFORM stale ipv6_pinfo use-after-release: the"
+                    + " UAR466 profile set.";
         }
         if (ProfileRules.EXPLOIT_DIRTYWRAP.equals(exploit)) {
             return "kTLS page-cache write. Needs a kernel with CONFIG_TLS and"

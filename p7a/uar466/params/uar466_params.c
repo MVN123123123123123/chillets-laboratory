@@ -67,6 +67,7 @@ static const struct kp_field kp_fields[] = {
     F64("", selinux_state),
     F64("", init_task),
     F64("", prepare_creds),
+    F64("", tcp_memory_per_cpu_fw_alloc),
     F64("", ctl_entry),
     F64("", ctl_data),
 
@@ -108,6 +109,9 @@ static const struct kp_field kp_fields[] = {
     F32("", off_cred_fsgid),
     F32("", off_cred_cap_prm),
     F32("", off_cred_cap_eff),
+    F32("", off_cred_cap_bset),
+    F32("", off_cred_cap_inh),
+    F32("", off_cred_securebits),
     F32("", off_ctl_data),
     F32("", off_ctl_data_hi),
 
@@ -116,6 +120,7 @@ static const struct kp_field kp_fields[] = {
     F32("", off_sock_sk_forward_alloc),
     F32("", off_sock_sk_wmem_alloc),
     F32("", off_proto_memory_allocated),
+    F32("", off_proto_per_cpu_fw_alloc),
     F32("", off_skb_sk),
     F32("", off_skb_destructor),
     F32("", off_skb_truesize),

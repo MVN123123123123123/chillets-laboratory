@@ -2874,10 +2874,12 @@ static void build_payload(unsigned char *buf, size_t off,
 }
 
 /*
- * Multi-page rb_node payload.  A send of up to 8 pages is copied into page
- * fragments starting at offset 0 of each page, so a node at V+0x78 can land
- * at page q of the send for q=0..7.  Cover every q; the copy is identical
- * for order-0/1/2/3 allocations and fallback fragments.
+ * Multi-page rb_node payload.  A send of one slab (up to 8 pages) is copied
+ * into page fragments starting at offset 0 of each page, so a node at V+0x78
+ * can land at page q of the send for q=0..7.  Cover every q; the copy is
+ * identical for order-0/1/2/3 allocations and fallback fragments.  Sending
+ * more than the target slab lets an unrelated metadata allocation satisfy
+ * the reclaim trace while the payload pages land elsewhere.
  */
 static void build_nodes(unsigned char *buf, size_t len, unsigned long long V,
                         unsigned long long A, unsigned long long target,
@@ -4298,7 +4300,7 @@ static void run_plant(unsigned long long target, int tag, int mode,
 
     if (use_nodes)
     {
-        size_t maxlen = (size_t)8 * PAGE;
+        size_t maxlen = SLAB_SIZE;
 
         if (maxlen > 32768)
             maxlen = 32768;

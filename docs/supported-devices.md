@@ -143,6 +143,12 @@ is its own profile under `conf/cve-2026-98260/samsung/`.
 | Meizu 21 Pro | MEIZU 21 Pro | `6.1.25-android14-11-maybe-dirty` | untested |
 | Meizu 22 | MEIZU 22 | `6.6.66-android15-8-maybe-dirty-4k` | untested |
 
+## CVE-2026-143466 (UAR466)
+
+| Device | Kernel | Status |
+|---|---|---|
+| Pixel 7a (`lynx`) | `6.1.172-android14-11-g8d0115b07367-ab16385437` | tested 2026-12-26 |
+
 ## CVE-2026-145930 (DirtyWrap)
 
 DirtyWrap is switched off in this build: the app does not select these

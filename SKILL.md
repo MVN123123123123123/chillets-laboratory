@@ -952,6 +952,40 @@ another banner must be refused with no write, and `--no-tls-ko` must end as
 
 The 16K layout needs its own QEMU pass. Gate: all green in QEMU.
 
+### UAR466 in brief (CVE-2026-143466)
+
+`conf/cve-2026-143466/` holds the IPv6 `ADDRFORM` UAR profiles; the engine is
+`p7a/uar466/` and builds with `--with-uar466`. The dispatcher picks it from
+the conf's `exploit` key. Derive a profile with:
+
+```sh
+scripts/derive_conf.py --image Image --uar466 \
+    --uar-event-kmem-cache-alloc 257 --uar-event-mm-page-alloc 263 \
+    --uar-event-inet-sock-set-state 984 \
+    --device "Google Pixel 7a (lynx)" \
+    --output conf/cve-2026-143466/<release>.conf
+```
+
+Symbols, BTF offsets, fake-object placement, `tcpv6_object_bytes` and
+`prepare_creds_callsite_off` come from the Image/vmlinux. The event ids,
+`uds_order`/`uds_gfp` and TCPv6 slab order are measured on the device (tracefs
+event `id`, `kmem:mm_page_alloc` record, `/proc/slabinfo`). The callsite
+offset is the **return address after** `bl kmem_cache_alloc` (tracepoint
+`call_site`), not the `bl` itself.
+
+The fake objects must fit between the armed `pktoptions` slots: start at the
+first slot's `pktoptions + 8`, then lay out `sk_buff_fclones`,
+`skb_shared_info`, `sock` and `proto` consecutively from BTF sizes.
+
+Endgame: `sock_rfree` subtracts through `sk_prot->per_cpu_fw_alloc`; because
+that per-cpu counter is not zero on a live system, issue two sacrificial
+writes to a scratch word first to reset the slot, then write
+`cap_effective`, `cap_permitted`, `cap_bset` and `cap_inheritable`. Clear
+`SECBIT_NOROOT` with `sock_wfree` (`truesize=1`, `securebits` `0x2f -> 0x2e`)
+so `setuid(0)` followed by exec lets `handle_privileged_root()` rebuild
+permitted from `cap_bset | cap_inheritable`; without that, exec drops the
+caps to zero.
+
 ---
 
 ## 8. Step 5 — Device (F10–F16)
@@ -1135,7 +1169,9 @@ non-vivo device that shares the same kernel build can still boot `vr.ko`;
 add `vr_tp_sys_exit_funcs` from that kernel's `__tracepoint_sys_exit` +
 BTF `tracepoint.funcs`. `CVE_KSU_MODE=1` runs
 the LKM endgame (patched module + guard clears + `finit_module`); plain
-`shell` mode only needs `vr_tp_sys_exit_funcs`.
+`shell` mode only needs `vr_tp_sys_exit_funcs`. Profiles with any vendor
+field make every plant strict; the node payload is one slab-sized send, since
+a larger send can reclaim-trace on metadata while the payload lands elsewhere.
 
 ---
 

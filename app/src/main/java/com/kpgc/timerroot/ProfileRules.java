@@ -208,6 +208,9 @@ final class ProfileRules {
     /** The CVE of the kTLS page-cache write (DirtyWrap). */
     static final String EXPLOIT_DIRTYWRAP = "cve-2026-145930";
 
+    /** The CVE of the IPv6 ADDRFORM UAR exploit (UAR466). */
+    static final String EXPLOIT_UAR466 = "cve-2026-143466";
+
     /**
      * Kill-switch for DirtyWrap. False keeps the app and binary from selecting
      * or running it; flip to true and rebuild the binary with
@@ -293,8 +296,61 @@ final class ProfileRules {
             "tls_vermagic",
     };
 
+    /**
+     * The UAR466 keys kernel_params_complete() refuses to run without.  They
+     * are the profile's addresses, slab/object geometry and offsets; a file
+     * missing any of them would be rejected by the binary after it has been
+     * staged, so the import validator stops it here.
+     */
+    private static final String[] UAR466_REQUIRED = {
+            "exploit", "release", "ksu_kmi", "page_size",
+            "sock_rfree_jt", "sock_wfree_jt", "selinux_state",
+            "prepare_creds", "tcp_memory_per_cpu_fw_alloc",
+            "prepare_creds_callsite_off",
+            "kaslr_align", "kaslr_max_slide", "direct_map_base",
+            "page_offset", "base_mask", "memstart_align",
+            "event_inet_sock_set_state", "event_kmem_cache_alloc",
+            "event_mm_page_alloc",
+            "uds_order", "uds_gfp", "uds_header_len",
+            "tcpv6_req_bytes", "cred_req_bytes",
+            "tcpv6_object_bytes", "tcpv6_objects_per_slab", "off_tcp6_pinfo",
+            "off_cred_uid", "off_cred_gid", "off_cred_euid", "off_cred_egid",
+            "off_cred_fsuid", "off_cred_fsgid", "off_cred_cap_prm",
+            "off_cred_cap_eff", "off_cred_cap_bset", "off_cred_cap_inh",
+            "off_cred_securebits",
+            "off_sock_rmem_alloc", "off_sock_sk_prot",
+            "off_sock_sk_forward_alloc", "off_sock_sk_wmem_alloc",
+            "off_proto_memory_allocated", "off_proto_per_cpu_fw_alloc",
+            "off_skb_sk", "off_skb_destructor", "off_skb_truesize",
+            "off_skb_users", "off_skb_head", "off_skb_end",
+            "off_skb_cloned", "off_skb_active_extensions",
+            "off_skb_fclone_ref", "off_skb_shinfo_dataref",
+            "off_ipv6_pinfo_acl", "off_ipv6_pinfo_opt",
+            "off_ipv6_pinfo_pktoptions", "off_ipv6_pinfo_rxpmtu",
+            "off_fake_skb", "off_fake_shinfo", "off_fake_sock",
+            "off_fake_proto", "off_fake_dummy",
+            "churn_rounds", "churn_sockets",
+    };
+
     /** Validates a non-timer profile against its own exploit's key list. */
     private static String validateForExploit(String exploit, Map<String, String> fields) {
+        if (EXPLOIT_UAR466.equals(exploit)) {
+            for (String key : UAR466_REQUIRED) {
+                if (isBlank(fields.get(key))) {
+                    return "missing " + key;
+                }
+                if (!"exploit".equals(key) && !"release".equals(key)
+                        && !"ksu_kmi".equals(key)
+                        && !isNonZero(fields.get(key))) {
+                    return key + " must not be zero";
+                }
+            }
+            long pageSize = parse(fields.get("page_size"));
+            if (pageSize <= 0 || (pageSize & (pageSize - 1)) != 0) {
+                return "page_size is not a power of two";
+            }
+            return null;
+        }
         if (EXPLOIT_DIRTYWRAP.equals(exploit)) {
             for (String key : DIRTYWRAP_REQUIRED) {
                 if (isBlank(fields.get(key))) {
