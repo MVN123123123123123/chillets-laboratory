@@ -49,7 +49,7 @@ The release workflow sanity-checks the result before shipping it:
 ```bash
 file timer
 strings timer | grep -c 'target=lynx'                        # must be >= 1
-strings timer | grep -c 'TIMER_EXPLOITS=cve-2026-98260$'     # timer only
+strings timer | grep -c 'TIMER_EXPLOITS=cve-2026-98260,cve-2026-143466$'
 strings timer | grep -c 'TIMER_PROTOCOL=4'                   # the app's gate
 stat -c %s timer                                             # > 100000 bytes
 ```

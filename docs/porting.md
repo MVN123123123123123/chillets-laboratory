@@ -915,7 +915,9 @@ The app accepts only binaries carrying `TIMER_PROTOCOL=4`
 (`TIMER_SAMSUNG=1` for Samsung-capable builds, and a `TIMER_EXPLOITS=` list)
 and always passes `--conf <profile> --protocol 4`. `--list-exploits` prints
 that list. The default build carries `TIMER_EXPLOITS=cve-2026-98260`;
-`--with-dirtywrap` adds `,cve-2026-145930`. `BinaryMarker` reads the list, and
+`--with-uar466` adds `,cve-2026-143466` and `--with-dirtywrap` adds
+`,cve-2026-145930`. CI builds pass `--with-uar466` so the app can run the
+UAR466 profile it publishes. `BinaryMarker` reads the list, and
 the app refuses a profile whose exploit is not in it - or is switched off.
 
 The shell service can keep an older binary across an APK update. The beta

@@ -1015,7 +1015,8 @@ compiles the timer endgame by default (`--with-dirtywrap` adds DirtyWrap) and
 links `p7a/dispatch.c` as the single `main`; it also takes the two
 `-fdebug-compilation-dir` / `-fdebug-prefix-map` flags for the exact CI
 bytes (see `AGENTS.md`). With DirtyWrap off the host test below is skipped and
-the binary's marker is `TIMER_EXPLOITS=cve-2026-98260` alone. When it is built
+the binary's marker is `TIMER_EXPLOITS=cve-2026-98260` alone unless
+`--with-uar466` is passed (`cve-2026-98260,cve-2026-143466`); CI passes it. When it is built
 in, the build runs `p7a/dirtywrap/test/dw_geometry_test.c`
 on the host (`cc`, no device, skipped when no host compiler exists) and fails
 if it does not pass: it covers record geometry, the PC-relative relocation
