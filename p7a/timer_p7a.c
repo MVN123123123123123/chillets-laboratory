@@ -3140,6 +3140,7 @@ int timer_ksu_stage_write(const char *ksu_kmi)
 {
     static const char script_head[] =
         "#!/system/bin/sh\n"
+        "chmod 755 /data/local/tmp/ksu_stage.sh 2>/dev/null\n"
         "echo \"[ksu] start uid=$(id -u) selinux=$(getenforce)\"\n"
         "grep -E '^(Cap|Seccomp)' /proc/self/status\n"
         /* Try upstream KernelSU, KernelSU-Next, SukiSU Ultra and

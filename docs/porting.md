@@ -1143,6 +1143,11 @@ Skip the SELinux write if `enforce` is already `0`: subtracting 1 again from
 the 32-bit word borrows into `checkreqprot`/`initialized`, breaking
 `getpeercon()` and making `sys.powerctl` (and thus `adb reboot`) fail.
 
+If that corrupted state creates files, they are labeled `unlabeled` and shell
+cannot delete them after reboot. The capability subtract may also miss low
+bits (such as `CAP_DAC_OVERRIDE`), so UAR466 pre-creates `ksu_stage.sh` as
+shell mode 0666 before `setuid(0)`; root then only rewrites the existing file.
+
 ## Samsung profiles in brief
 
 Samsung profiles live in `conf/cve-2026-98260/samsung/` and need a few extra fields:

@@ -989,6 +989,12 @@ Skip the SELinux write when `enforce` already reads `0`: the wfree write is a
 32-bit subtract, so a second run borrows into `checkreqprot`/`initialized` and
 breaks `getpeercon()` (property sets, including `sys.powerctl`, then fail).
 
+Files created while `selinux_state.initialized` is broken get the `unlabeled`
+label and shell cannot remove them after a clean reboot; remove them as root.
+The capability subtract can also leave low bits clear (for example
+`CAP_DAC_OVERRIDE` missing), so the endgame pre-creates the stage script as the
+shell uid with mode 0666 before `setuid(0)`; the root phase only rewrites it.
+
 ---
 
 ## 8. Step 5 — Device (F10–F16)
