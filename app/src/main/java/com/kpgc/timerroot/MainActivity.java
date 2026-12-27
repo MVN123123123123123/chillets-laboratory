@@ -3419,16 +3419,17 @@ public class MainActivity extends Activity {
                     maybeOfferLogBundle();
                 });
                 ui.post(this::applyDetails);
-                if (rootOpen && samsung) {
+                if (rootOpen && (samsung || out.contains("KernelSU active"))) {
                     /*
-                     * The Samsung chain has no separate shell-domain stage:
-                     * the same `fake` plant already cleared DEFEX and loaded
-                     * ksud, so openRoot() returned the final KernelSU state.
+                     * Samsung and UAR466 load KernelSU inside the same stage,
+                     * so openRoot() already returned the final state; a second
+                     * fake stage would spend the trigger again.
                      */
                     if (out.contains("KernelSU active")) {
                         ksu = "active";
                     }
-                    addLog("Samsung chain complete");
+                    addLog(samsung ? "Samsung chain complete"
+                            : "UAR466 chain complete");
                     ui.post(() -> {
                         applyDetails();
                         refreshDetails();

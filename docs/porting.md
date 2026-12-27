@@ -1150,6 +1150,10 @@ cannot delete them after reboot. The capability subtract may also miss low
 bits (such as `CAP_DAC_OVERRIDE`), so UAR466 pre-creates `ksu_stage.sh` as
 shell mode 0666 before `setuid(0)`; root then only rewrites the existing file.
 
+UAR466 loads KernelSU in its own `shell` stage, so the app treats that profile
+like the Samsung chain: `openRoot()` waits for `KSU_LOADED` and checks `su`
+instead of waiting for `ROOT_SHELL_OK`, and no second `fake` stage is run.
+
 ## Samsung profiles in brief
 
 Samsung profiles live in `conf/cve-2026-98260/samsung/` and need a few extra fields:

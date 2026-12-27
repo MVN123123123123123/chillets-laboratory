@@ -186,6 +186,12 @@ public class UserService extends IUserService.Stub {
 
     private Process rootProcess;
     private BufferedWriter rootInput;
+    /**
+     * True when the profile's endgame loads KernelSU itself (UAR466), so
+     * root is reached through su instead of an interactive shell on
+     * rootProcess's stdin. The parked process must stay alive.
+     */
+    private volatile boolean rootIsKsu;
     /** The parked Samsung `fake` process; never destroyed after success. */
     private Process samsungProcess;
     private final BlockingQueue<String> rootLines = new LinkedBlockingQueue<>();
@@ -1633,12 +1639,30 @@ public class UserService extends IUserService.Stub {
         final String args;
         final String error;
         final boolean samsung;
+        final boolean uar466;
 
-        ConfCheck(String args, String error, boolean samsung) {
+        ConfCheck(String args, String error, boolean samsung, boolean uar466) {
             this.args = args;
             this.error = error;
             this.samsung = samsung;
+            this.uar466 = uar466;
         }
+    }
+
+    /** True when a resolved --conf argument names a CVE-2026-143466 profile. */
+    private static boolean isUar466Conf(String args) {
+        if (args == null) {
+            return false;
+        }
+        int p = args.indexOf("--conf ");
+        if (p < 0) {
+            return false;
+        }
+        int start = p + 7;
+        int end = args.indexOf(" --protocol", start);
+        String path = end < 0 ? args.substring(start) : args.substring(start, end);
+        return ProfileRules.EXPLOIT_UAR466.equals(
+                ProfileRules.readFields(new File(path)).get("exploit"));
     }
 
     /**
@@ -1651,17 +1675,17 @@ public class UserService extends IUserService.Stub {
         if (!new File(BIN).isFile()) {
             return new ConfCheck(null,
                     "timer is not installed - press \"Download exploit\""
-                            + " (or Prepare) first", false);
+                            + " (or Prepare) first", false, false);
         }
         if (!binarySpeaksProtocol()) {
-            return new ConfCheck(null, oldBinaryMessage(), false);
+            return new ConfCheck(null, oldBinaryMessage(), false, false);
         }
         boolean samsung = samsungMode();
         if (samsung && !binaryHasSamsungMarker()) {
             return new ConfCheck(null,
                     "the installed timer has no Samsung support - press"
                             + " \"Download exploit\" (or Prepare) to update it",
-                    true);
+                    true, false);
         }
         String conf = confArg(samsung);
         if (conf == null) {
@@ -1682,7 +1706,7 @@ public class UserService extends IUserService.Stub {
                         + kernelRelease()
                         + " (install the app or press Prepare again)";
             }
-            return new ConfCheck(null, message, samsung);
+            return new ConfCheck(null, message, samsung, false);
         }
         /*
          * --force goes on here, at the one place every run path takes its
@@ -1700,7 +1724,7 @@ public class UserService extends IUserService.Stub {
                         + " has no --force support; running normally");
             }
         }
-        return new ConfCheck(conf, null, samsung);
+        return new ConfCheck(conf, null, samsung, !samsung && isUar466Conf(conf));
     }
 
     /**
@@ -1962,10 +1986,14 @@ public class UserService extends IUserService.Stub {
         if (check.samsung) {
             return openRootSamsung(check.args);
         }
+        if (check.uar466) {
+            return openRootUar466(check.args);
+        }
         if (rootProcess != null && rootProcess.isAlive()) {
             return "root shell already open";
         }
         String conf = check.args;
+        rootIsKsu = false;
         try {
             ProcessBuilder pb = new ProcessBuilder(
                     "/system/bin/sh", "-c", BIN + " " + conf + " shell");
@@ -2052,6 +2080,110 @@ public class UserService extends IUserService.Stub {
                 }
             }
             return (ok ? "root shell ready\n" : "root shell failed\n") + out.toString().trim();
+        } catch (Throwable t) {
+            return "openRoot failed: " + t;
+        }
+    }
+
+    /**
+     * UAR466 chain. The `shell` endgame already raised capabilities, cleared
+     * SECBIT_NOROOT, setuid(0), wrote ksu_stage.sh and forks it from a parked
+     * parent; the stage late-loads KernelSU and prints KSU_LOADED. There is no
+     * interactive root shell on stdin: success is su working in u:r:ksu:s0, the
+     * same final state the Samsung chain returns.
+     */
+    private String openRootUar466(String conf) {
+        if (suActiveOnce()) {
+            rootIsKsu = true;
+            String state = execOutTimeout("getenforce", 5000).trim();
+            return "root shell ready; KernelSU active (selinux=" + state
+                    + ", already loaded)";
+        }
+        if (rootProcess != null && rootProcess.isAlive()) {
+            return "root shell already open";
+        }
+        rootIsKsu = false;
+        try {
+            ProcessBuilder pb = new ProcessBuilder(
+                    "/system/bin/sh", "-c", BIN + " " + conf + " shell");
+            pb.directory(new File("/data/local/tmp"));
+            pb.redirectErrorStream(true);
+            rootProcess = pb.start();
+            rootInput = new BufferedWriter(
+                    new OutputStreamWriter(rootProcess.getOutputStream()));
+            final BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(rootProcess.getInputStream()));
+            rootLines.clear();
+            final java.io.OutputStream shellLog = openShellLog();
+            Thread pump = new Thread(() -> {
+                try {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        rootLines.offer(line);
+                        if (shellLog != null) {
+                            try {
+                                shellLog.write((line + "\n")
+                                        .getBytes(StandardCharsets.UTF_8));
+                                shellLog.flush();
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
+                } catch (IOException ignored) {
+                } finally {
+                    if (shellLog != null) {
+                        try {
+                            shellLog.close();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            });
+            pump.setDaemon(true);
+            pump.start();
+            StringBuilder out = new StringBuilder();
+            long deadline = System.currentTimeMillis() + 420000;
+            boolean ok = false;
+            boolean failed = false;
+            while (System.currentTimeMillis() < deadline) {
+                String line = rootLines.poll(200, TimeUnit.MILLISECONDS);
+                if (line == null) {
+                    if (!rootProcess.isAlive()) {
+                        String rest;
+                        while ((rest = rootLines.poll()) != null) {
+                            out.append(rest).append('\n');
+                        }
+                        break;
+                    }
+                    continue;
+                }
+                out.append(line).append('\n');
+                if (line.contains("KSU_LOADED")) {
+                    if (ksuActive()) {
+                        ok = true;
+                        break;
+                    }
+                }
+                if (line.contains("KSU_MISSING")
+                        || line.contains("KSU_STALE")
+                        || line.contains("[ksu] ksud missing")
+                        || line.contains("[ksu] loaded module is incompatible")
+                        || line.contains("cannot write ")
+                        || line.contains("setuid(0) failed")
+                        || line.contains("not euid 0")) {
+                    failed = true;
+                    break;
+                }
+            }
+            if (!ok && !failed && ksuActive()) {
+                ok = true;
+            }
+            if (ok) {
+                rootIsKsu = true;
+                String state = execOutTimeout("getenforce", 5000).trim();
+                return "root shell ready; KernelSU active (selinux=" + state + ")";
+            }
+            return "root shell failed\n" + out.toString().trim();
         } catch (Throwable t) {
             return "openRoot failed: " + t;
         }
@@ -2153,7 +2285,7 @@ public class UserService extends IUserService.Stub {
 
     @Override
     public String execRoot(String cmd) {
-        if (samsungMode()) {
+        if (samsungMode() || rootIsKsu) {
             return execViaSu(cmd);
         }
         if (rootProcess == null || !rootProcess.isAlive()) {
@@ -2534,6 +2666,17 @@ public class UserService extends IUserService.Stub {
     }
 
     private void closeRootInternal() {
+        if (rootIsKsu) {
+            /*
+             * The UAR466 parent is parked holding the uid-0 worker and its
+             * zombies; killing it would let init reap them. KernelSU stays
+             * loaded, so drop the handle without destroying the process.
+             */
+            rootProcess = null;
+            rootInput = null;
+            samsungProcess = null;
+            return;
+        }
         if (samsungMode()) {
             /*
              * Deliberately do not destroy the parked fake-cred process.  It

@@ -735,6 +735,15 @@ public class AutoRootService extends Service {
             return output;
         }
 
+        if (output.contains("KernelSU active")) {
+            /*
+             * UAR466's shell endgame already late-loaded KernelSU; a second
+             * fake stage would spend the one trigger this boot has.
+             */
+            IUserService live = userService != null ? userService : service;
+            log("boot UI grants: " + tail(applyBootUiGrants(live)));
+            return output;
+        }
         /*
          * The shell-domain root cannot keep KernelSU loaded across a boot, so
          * the chain does not stop here: the fake-credential endgame late-loads

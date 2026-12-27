@@ -995,6 +995,12 @@ The capability subtract can also leave low bits clear (for example
 `CAP_DAC_OVERRIDE` missing), so the endgame pre-creates the stage script as the
 shell uid with mode 0666 before `setuid(0)`; the root phase only rewrites it.
 
+UAR466's `shell` endgame late-loads KernelSU inside the stage, so the app must
+not wait for `ROOT_SHELL_OK` or run a second `fake` stage. `openRoot()` handles
+the UAR466 conf separately: it waits for `KSU_LOADED`, verifies `su -c id`
+returns `u:r:ksu:s0`, and returns `root shell ready; KernelSU active`. The app
+then skips `runKsu()` / `loadKernelSu()` and routes root commands through su.
+
 ---
 
 ## 8. Step 5 — Device (F10–F16)
