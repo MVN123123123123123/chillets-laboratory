@@ -425,6 +425,9 @@ public final class DiagnosticsTest {
                         "fake_uid_repair_failed"},
                 {"[-] stage fake_euid failed\nfake euid fix failed\n",
                         "fake_euid_repair_failed"},
+                {"[!] invalid fake cred probe uid=-119 euid=0 -- parking"
+                        + " without reap (zombie held)\n",
+                        "invalid_fake_cred_probe"},
                 {"[-] stage panic_on_warn failed\npanic_on_warn write failed\n",
                         "panic_on_warn_write_failed"},
                 {"[-] stage selinux failed\nselinux write failed\n",

@@ -1185,9 +1185,13 @@ non-vivo device that shares the same kernel build can still boot `vr.ko`;
 add `vr_tp_sys_exit_funcs` from that kernel's `__tracepoint_sys_exit` +
 BTF `tracepoint.funcs`. `CVE_KSU_MODE=1` runs
 the LKM endgame (patched module + guard clears + `finit_module`); plain
-`shell` mode only needs `vr_tp_sys_exit_funcs`. Profiles with any vendor
-field make every plant strict; the node payload is one slab-sized send, since
-a larger send can reclaim-trace on metadata while the payload lands elsewhere.
+`shell` mode only needs `vr_tp_sys_exit_funcs`. Plants targeting a guard
+field (`vr_tp_sys_exit_funcs`, `sig_enforce`, `module_blacklist`,
+`kptr_restrict`, `perf_event_paranoid`, `module_notify_list`), SELinux or a
+pointer are strict; zero plants are strict only when `vr_tp_sys_exit_funcs` is
+set (vivo), so other profiles keep the single-node payload. A strict payload
+covers every page of one slab-sized send, since a larger send can
+reclaim-trace on metadata while the payload lands elsewhere.
 
 ---
 
@@ -1226,6 +1230,9 @@ path's `posix_cpu_timers_exit` can dequeue the victim's timer before SIGKILL,
 so no `rb_erase` runs on the payload even though the plant reports a hit):
 release the unpinned pool and retry the `fake_cred` plant with a fresh
 victim. When the swap sticks with a non-zero uid/euid, repair them in place.
+Any other uid/euid mix parks with `invalid fake cred probe` instead of running
+another plant; after a repair, only uid/euid 0 or the erased uid with euid 0
+is accepted.
 
 Clear SELinux enforcing before the first probe after a fake-cred plant: the
 fake cred carries `selinux_sid_kernel`, so while enforcing the child is denied
@@ -1288,6 +1295,7 @@ Grep the log; each line maps to one cause.
 | `bad base` | `linear_min/max` wrong for the VA layout | fix from the new layout |
 | `pair missing` | slab↔page ordering broken | check `slab_order`; try `pcp_free` |
 | `fake cred spills` | node offset or cred size wrong | re-derive `timer_node_off` / `cred_size` |
+| `invalid fake cred probe` | the child reported a uid/euid pair the endgame cannot explain; the run parks instead of planting again. Classified `invalid_fake_cred_probe` | collect the bundle and check the probe sequence and cred layout |
 | `burst missed` | spray too slow, device loaded | more `SPRAY_POST`, settle longer |
 | `[ids] page_alloc=… page_free=<huge>` (`FAIL(ids=… uninit=0x656d6b3a)`) | on pre-fix builds: `pairs[np].free_type` was never initialised, so a pfn whose free record fell outside the capture window kept stack garbage, and the selection loop accepted it because it only tests `!= alloc_type`. The stored id is masked to 16 bits, so any value with high bits set (e.g. `0x656d6b3a`, whose low half happens to read as `":kme"`) is proof it was never parsed. Fixed in `cdd1e51e…` (`free_type = 0` at pair creation); seen intermittently at 16K pages before that | not a profile defect — re-run the profile with a longer settle before `ids` so the free lands in the window. Do **not** raise the guest memory (that starves the reclaim these profiles need). `mass.py` rejects the value because the discover loop only accepts ids 1..1024 |
 | `[ids] page_alloc=A page_free=B` with A and B adjacent but **swapped**, then `[base] made=512 site=<nonzero> slide=… best=0 count=0` and `[+] slab geometry confirmed by slabinfo` | `discover_page_types()` used to take the id pair of the single pfn with the most records. Direct reclaim run in the faulting task's own context frees a page cache page (`common_pid` is that task), the next fault is handed the same pfn, and `munmap` frees it again: three records, free→alloc→free. That pfn outvoted the ~1024 ordinary two-record pfns, so `g_t_page_alloc` held the `mm_page_free` id (318 on 6.18.21; `mm_page_alloc` is 320). The calibration burst only allocates, so `vote_base()` matched nothing. `site` nonzero plus a slabinfo match is what separates it from a wrong `timer_site` | fixed: the pair is voted by how many pfns agree, and `events/kmem/<event>/id` is used when readable (tracefs creates it `0440 root:root`). `[!] page event ids: capture voted … tracefs says …` names a disagreement; re-run the run under less memory pressure instead of editing the profile |

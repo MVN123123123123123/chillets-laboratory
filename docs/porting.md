@@ -1225,7 +1225,8 @@ The uid/euid repair is required on the plain `fake` path too, not only under
 64-bit word `rb_set_parent_color()` stores at `cred+0` leaves `uid` holding
 the high 32 bits of a kernel pointer; `execve` treats that as a setuid
 transition and zeroes the permitted/effective capabilities, so
-`ksud late-load` exits 0 and loads nothing.
+`ksud late-load` exits 0 and loads nothing. A probe with an unexpected
+uid/euid mix parks instead of planting again.
 
 ---
 

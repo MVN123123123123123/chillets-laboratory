@@ -213,6 +213,14 @@ final class FailureClassifier {
                     "fake uid fix failed"),
             new Sig("fake_euid_repair_failed", STRONG, null,
                     "fake euid fix failed"),
+            /*
+             * A fake-cred probe that matches none of the states the endgame
+             * can explain (uid/euid 0, the original 2000/2000, or the erased
+             * uid with euid 0) parks instead of feeding another plant into an
+             * unknown cred.
+             */
+            new Sig("invalid_fake_cred_probe", STRONG, null,
+                    "invalid fake cred probe"),
             new Sig("panic_on_warn_write_failed", STRONG, null,
                     "panic_on_warn write failed"),
             /*
@@ -330,7 +338,7 @@ final class FailureClassifier {
             new Sig("plant_io_failed", RACY, null,
                     "pipe failed", "fork failed", "ack failed",
                     "exec tid not received", "timer go failed",
-                    "trigger never ready"),
+                    "trigger never ready", "child probe failed"),
     };
 
     private FailureClassifier() {
