@@ -3782,3 +3782,94 @@ attempt shows), and the `V2571A` draft exits in init before the first gate.
 The V70 FE build (`ab16631367`) passes with `child report uid=0 euid=0
 setuid(0)=0 errno=0 resuid=0/0/2000` and `setuid(0) not issued: euid was
 planted`.
+
+---
+
+## realme 14x 5G (RMX3943), RMX3943_17.0.0.110(EX01) — 6.18.21-android17-5-o-g85d66b5e3f09-4k
+
+Android 17 (`RMX3943EEA`, board `RE6092`, MediaTek Dimensity 6300) on the
+`6.18.21-android17-5-o` GKI branch. Derived from the unpacked `boot.img` and
+`vendor_boot.img` artifacts and verified on physical hardware.
+
+### F1 — identify
+
+- `RMX3943` (`RMX3943EEA` / `RE6092`), Android 17, build
+  `RMX3943_17.0.0.110(EX01)` (`CP2A.260605.016`), security patch `2026-12-01`,
+  fingerprint
+  `realme/RMX3943EEA/RE6092:17/CP2A.260605.016/V.R4T2.5173371-2a1e6b0-2a30d7c:user/release-keys`.
+- `uname -r` `6.18.21-android17-5-o-g85d66b5e3f09-4k`, 4K pages (`4096`).
+- `begin_new_exec` (`0xffffffc0804bebfc`) order, from disassembly:
+  `exec_mmap` (`+0x400`, `0xffffffc0804beffc`) → `exec_task_namespaces`
+  (`+0x42c`) → **`posix_cpu_timers_exit` (`+0x440`, `0xffffffc0804bf03c`)** →
+  `exit_itimers` (`+0x450`, `0xffffffc0804bf04c`). **Vulnerable.**
+
+### F2 — factory artifacts
+
+| file | sha256 | size |
+|---|---|---|
+| `boot.img` | `8f24ac84e3b564590d8f3b6a92b4bcaf494d0ca23fedab26fb01daed1a28b91b` | 67,108,864 |
+| `vendor_boot.img` | `0b827f26ff77f524074841e10208aabeb51abff7fe0309b5e52f9a9b3ec23b97` | 67,108,864 |
+| `kernel` (raw `Image`) | `2f56b79a9f047bd034b5e4bba30d667e64389ea433047197cbfea1a9deb03d56` | 43,461,120 |
+
+- `boot.img` header v4, kernel member `lz4_legacy` (20,543,846 bytes), unpacked
+  to raw `Image` (`ARMd` at +56), banner
+  `Linux version 6.18.21-android17-5-o-g85d66b5e3f09-4k (kleaf@build-host)`
+  (Android clang 22.0.1 `+pgo +bolt +lto +mlgo`, `#1 SMP PREEMPT Tue Dec  1 04:20:17 UTC 2026`).
+- `kallsyms` (`syms.txt` / `vmlinux-to-elf`): 158,652 symbols (`_text` =
+  `0xffffffc080000000`); carved `.BTF` at `0x1b8b000` (6,998,628 bytes).
+- Embedded `IKCFG_ST` config: `CONFIG_POSIX_CPU_TIMERS_TASK_WORK=y`,
+  `CONFIG_HAVE_POSIX_CPU_TIMERS_TASK_WORK=y`, `CONFIG_ARM64_4K_PAGES=y`,
+  `CONFIG_GKI_DYNAMIC_TASK_STRUCT_SIZE=y` (`MAX=1280`),
+  `CONFIG_SECURITY_SELINUX=y`, `CONFIG_DEBUG_INFO_BTF=y`.
+- `vendor_boot.img` and `dtb` set `android_arch_task_struct_size=512` (`0x200`).
+
+### F3–F5 — sites, geometry and symbols
+
+- `posixtimer_init` (`0xffffffc08226c514`) creates `posix_timers_cache` with
+  `mov w1, #0x180` and stores the cache pointer at `0xffffffc081a6b230`
+  (anonymous slot).
+- `do_timer_create` (`0xffffffc080211088`): `bl kmem_cache_alloc_noprof` at
+  `0xffffffc08021116c` → **`timer_site = 0xffffffc080211170`** (the
+  `alloc_tag` profiling twin at `0xffffffc080211528` is skipped).
+- `dup_task_struct` (`0xffffffc0800f4bbc`): loads `task_struct_cachep`
+  (`0xffffffc082987de8`), `bl kmem_cache_alloc_node_noprof` at
+  `0xffffffc0800f4c0c` → **`copy_process_low21 = 0xf4c10`**.
+- `cred_init` (`0xffffffc082265248`) passes `mov w1, #0xb8`, matching BTF
+  `sizeof(struct cred) = 0xb8` (`cred_alloc = 0xc0`, `uid = 0x8`, `euid = 0x18`,
+  `cap_inheritable = 0x30`, `cred_cap_count = 5`, `security = 0x80`,
+  `user = 0x88`, `user_ns = 0x90`, `ucounts = 0x98`, `group_info = 0xa0`).
+- BTF `k_itimer` `0x180` (`it` at `0xe0`); `task_struct` `0x1280` (`cred` at
+  `0x908`) + `0x200` vendor extension = `task_alloc_bytes = 0x1480`;
+  `trace_event_raw_kmem_cache_alloc` puts `bytes_req` at `+0x20` vs
+  `call_site` `+0x8` → `alloc_req_off = 0x18`.
+- Symbols: `selinux_state = 0xffffffc0829d8658` (immediately after
+  `avc_latest_notif_update.notif_lock` at `0xffffffc0829d8650`),
+  `panic_on_warn = 0xffffffc08272bf10`, `root_user = 0xffffffc082751488`,
+  `init_user_ns = 0xffffffc0827511d8`, `init_ucounts = 0xffffffc082753008`,
+  `init_groups = 0xffffffc082752b48`.
+- LSM cred blobs from `__start_lsm_info..__end_lsm_info` in `CONFIG_LSM` order:
+  `landlock_blob_sizes` (`0xb`) before `selinux_blob_sizes` (`0x18`) →
+  **`selinux_blob_off = 0x10`**.
+
+### F6 & hardware status
+
+- `ProfileRulesTest` against `conf/` passes all checks; `derive_conf.validate()`
+  reports `[]`.
+- On-device binary checks (`/data/local/tmp/timer`, `TIMER_PROTOCOL=3`):
+  - `timer --conf …/6.18.21-android17-5-o-g85d66b5e3f09-4k.conf --protocol 3 selfcheck`:
+    `[selfcheck] ok (0 failures)` (`last object node=0x1ee0 cred_end=0x1fb0 slab=0x2000 (fits)`), exit `0`.
+  - `timer --conf …/6.18.21-android17-5-o-g85d66b5e3f09-4k.conf --protocol 3 target`:
+    `target=lynx`, `device=RE6092`, `kernel=6.18.21-android17-5-o-g85d66b5e3f09-4k`,
+    `pagesize=4096`, `timer_site=0xffffffc080211170`, exit `0`.
+  - Foreign-banner refusal (`6.18.21-android17-5-o-g96f274a16f90-4k.conf`):
+    refused with `[-] conf release mismatch: conf=6.18.21-android17-5-o-g96f274a16f90-4k running=6.18.21-android17-5-o-g85d66b5e3f09-4k`, exit `1`.
+- QEMU F7–F11 not run on this host.
+- Physical hardware run (`RMX3943`, `RMX3943_17.0.0.110(EX01)`, 2026-12-29):
+  - `fake` chain (`timer_last.log`): `slide=0x2180a00000`, `slab_own=21`,
+    `base=0xffffff7fc0000000`, `plant1 write mode=fake`, `selinux_state`
+    zero write, `fake_uid`/`fake_euid` writes landed,
+    `child report uid=0 euid=0 setuid(0)=0 errno=0 resuid=0/0/0`,
+    `[fake] worker exit=0`.
+  - `su` returned `uid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0`
+    on `6.18.21-android17-5-o-g85d66b5e3f09-4k`.
+  - F15 10/10 cold-boot and 200-run reliability metrics were not measured.

@@ -587,6 +587,7 @@ ship.
 | Device | Model | Factory build | Android build ID | Security patch | Kernel | Profile | Status |
 |---|---|---|---|---|---|---|---|
 | realme (CN) | RMX6699 | 16.0.0.263 | `AP3A.240617.008` | — | `6.6.66-android15-8-g29d86c5fc9dd-abogki428889875-4k` | `conf/6.6.66-android15-8-g29d86c5fc9dd-abogki428889875-4k.conf` | untested |
+| **realme 14x 5G** | RMX3943 | `RMX3943_17.0.0.110(EX01)` | `CP2A.260605.016` | 2026-12-01 | `6.18.21-android17-5-o-g85d66b5e3f09-4k` | `conf/6.18.21-android17-5-o-g85d66b5e3f09-4k.conf` | **tested** (hardware 2026-12-29; `u:r:ksu:s0`, F15 10/10 + 200-run rate not measured) |
 
 ## Meizu
 
