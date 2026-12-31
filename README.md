@@ -38,6 +38,12 @@ String info();                // uid, kernel, pagesize, selinux, seccomp
 is the reverse - it dims once the service is bound, because there is nothing
 left for it to do.
 
+The user service carries an AIDL version. A process started by an older build
+survives an app update, answers 0 to `version()` and null to every method added
+since - a null that would surface much later, as a crash in the middle of a
+copy. The app checks the version on every connect and, when it is wrong, asks
+Shizuku to kill the process and binds again once.
+
 A run works from the shell-side copy of the pair, `/data/local/tmp/cve99491`,
 and always as the shell user: the service asks `id -u` first and refuses to go
 on unless it answers 2000. The chain is fixed anyway - Shizuku starts the

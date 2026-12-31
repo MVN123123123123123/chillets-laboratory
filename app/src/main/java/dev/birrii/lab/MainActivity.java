@@ -89,6 +89,8 @@ public class MainActivity extends Activity {
     private boolean bound;
     /** A bindUserService call is in flight, its callback has not landed yet. */
     private boolean binding;
+    /** One automatic restart is allowed before the stale service is reported. */
+    private boolean serviceRestarted;
     /** True while a Shizuku start attempt owns the button. */
     private boolean shizukuStarting;
     /** The next binder arrival should raise the permission dialog. */
@@ -146,11 +148,31 @@ public class MainActivity extends Activity {
     private final ServiceConnection connection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
-            service = IUserService.Stub.asInterface(binder);
-            bound = true;
-            binding = false;
-            addLog("user service connected");
-            ui.post(MainActivity.this::refreshDetails);
+            IUserService connected = IUserService.Stub.asInterface(binder);
+            addLog("user service connected, checking its version");
+            new Thread(() -> {
+                int remote;
+                try {
+                    remote = connected.version();
+                } catch (Throwable t) {
+                    remote = -1;
+                }
+                final int version = remote;
+                if (version != IUserService.VERSION) {
+                    ui.post(() -> replaceStaleService(version));
+                    return;
+                }
+                ui.post(() -> {
+                    service = connected;
+                    bound = true;
+                    binding = false;
+                    serviceRestarted = false;
+                    addLog("user service ready, version " + version);
+                    refreshDetails();
+                    refreshActions();
+                    refreshPayloadUi();
+                });
+            }).start();
         }
 
         @Override
@@ -573,6 +595,34 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * A process started by an older build answers the wrong version, and every
+     * method added since then returns null instead of failing, which surfaces
+     * later as a null pointer far from the cause. Shizuku is asked to kill it,
+     * then bound again once.
+     */
+    private void replaceStaleService(int version) {
+        service = null;
+        bound = false;
+        binding = false;
+        addLog("user service version " + (version < 0 ? "unknown" : String.valueOf(version))
+                + ", expected " + IUserService.VERSION);
+        refreshDetails();
+        if (serviceRestarted) {
+            addLog("the restart did not help: stop Shizuku or reboot, then connect again");
+            toast("User service is stale: restart Shizuku");
+            return;
+        }
+        serviceRestarted = true;
+        try {
+            Shizuku.unbindUserService(serviceArgs(), connection, true);
+            addLog("stale user service killed");
+        } catch (Throwable t) {
+            addLog("could not kill the stale service: " + t);
+        }
+        ui.postDelayed(this::bindService, 500);
+    }
+
     private void bindService() {
         try {
             binding = true;
@@ -592,7 +642,7 @@ public class MainActivity extends Activity {
                 .daemon(false)
                 .processNameSuffix("shell")
                 .debuggable(false)
-                .version(2);
+                .version(3);
     }
 
     // --------------------------------------------------------------- state

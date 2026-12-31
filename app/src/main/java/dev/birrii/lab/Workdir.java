@@ -100,6 +100,9 @@ final class Workdir {
         } catch (RemoteException e) {
             return "open failed: " + e.getMessage();
         }
+        if (descriptor == null) {
+            return "the service answered nothing: it is probably still the previous build";
+        }
         try (InputStream in = new FileInputStream(source);
              OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(descriptor)) {
             byte[] buffer = new byte[256 * 1024];

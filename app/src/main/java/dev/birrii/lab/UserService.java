@@ -82,6 +82,11 @@ public class UserService extends IUserService.Stub {
     }
 
     @Override
+    public int version() {
+        return VERSION;
+    }
+
+    @Override
     public String info() {
         StringBuilder sb = new StringBuilder();
         sb.append("uid=").append(uid()).append('\n');

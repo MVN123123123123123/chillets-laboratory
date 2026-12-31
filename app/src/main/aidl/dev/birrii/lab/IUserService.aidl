@@ -8,6 +8,13 @@ import android.os.ParcelFileDescriptor;
  * untrusted_app happens on the other side of this interface.
  */
 interface IUserService {
+    /**
+     * Bumped whenever this interface changes. A service process started by an
+     * older build answers 0 to version() and null to every method added since,
+     * so the app checks this before it trusts anything else.
+     */
+    const int VERSION = 3;
+
     /** Called by Shizuku when it tears the user service down. */
     void destroy() = 16777114;
 
@@ -37,4 +44,7 @@ interface IUserService {
      * so a half-written file never takes the final name.
      */
     String install(String tempPath, String targetPath) = 4;
+
+    /** The VERSION this process was built with, 0 when it predates the method. */
+    int version() = 5;
 }
