@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "settings";
     private static final String KEY_CONNECT_ON_LAUNCH = "connect_on_launch";
     private static final String KEY_LOG_ROUND_TRIPS = "log_round_trips";
+    private static final String KEY_WORKDIR_CLEARED = "workdir_cleared";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.US);
@@ -125,6 +126,8 @@ public class MainActivity extends Activity {
     private TextView aboutShizuku;
     private MaterialButton runButton;
     private MaterialButton connectButton;
+    private MaterialButton workdirClear;
+    private TextView workdirStatus;
     private EditText releaseVersion;
     private MaterialButton releasePrepare;
     private TextView releaseStatus;
@@ -848,6 +851,33 @@ public class MainActivity extends Activity {
         releaseStatus = release.status;
         body.addView(release.card);
 
+        addSection(body, "Working directory");
+        LinearLayout workdir = card();
+        TextView workdirNote = new TextView(this);
+        workdirNote.setText("The exploit runs from " + Workdir.PATH + ", which holds "
+                + PayloadStore.EXPLOIT + " and " + PayloadStore.PROFILE + ". A run copies"
+                + " them there only when the hashes no longer match, so the pair is not"
+                + " pushed again on every run. Clearing removes the directory; the next"
+                + " run creates it again and copies both files.");
+        workdirNote.setTextColor(cOnSurfaceVariant);
+        workdirNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        workdirNote.setLineSpacing(dp(3), 1f);
+        workdirNote.setPadding(dp(16), dp(16), dp(16), dp(12));
+        workdir.addView(workdirNote);
+        LinearLayout workdirActions = new LinearLayout(this);
+        workdirActions.setPadding(dp(16), 0, dp(16), dp(12));
+        workdirClear = compactButton("Clear Working Directory", v -> clearWorkdir());
+        workdirActions.addView(workdirClear, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        workdir.addView(workdirActions);
+        workdirStatus = new TextView(this);
+        workdirStatus.setTextColor(cOnSurfaceVariant);
+        workdirStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        workdirStatus.setLineSpacing(dp(2), 1f);
+        workdirStatus.setPadding(dp(16), 0, dp(16), dp(16));
+        workdir.addView(workdirStatus);
+        body.addView(workdir);
+
         addSection(body, "ADB key");
         LinearLayout keys = card();
         TextView note = new TextView(this);
@@ -985,13 +1015,88 @@ public class MainActivity extends Activity {
         toast("New ADB key generated");
     }
 
-    /**
-     * The run itself is not wired yet; the button exists so the screen has its
-     * shape and so the state rules below are visible.
-     */
     private void runExploit() {
-        addLog("run exploit: not wired yet");
-        toast("Run Exploit is not wired yet");
+        if (!bound || service == null) {
+            toast("Connect Shizuku first");
+            return;
+        }
+        if (!PayloadStore.exploit(this).isFile() || !PayloadStore.profile(this).isFile()) {
+            toast("Download a release first");
+            return;
+        }
+        runButton.setEnabled(false);
+        runButton.setAlpha(0.38f);
+        addLog("run: checking " + Workdir.PATH);
+        new Thread(() -> {
+            String failure = null;
+            try {
+                if (Workdir.current(this, service)) {
+                    addLog("run: " + Workdir.PATH + " already holds the pair");
+                } else {
+                    addLog("run: copying the pair into " + Workdir.PATH);
+                    failure = Workdir.copy(this, service);
+                    if (failure == null && !Workdir.current(this, service)) {
+                        failure = "the copy does not match the stored hashes";
+                    }
+                    if (failure == null) {
+                        settings().edit().putBoolean(KEY_WORKDIR_CLEARED, false).apply();
+                    }
+                }
+            } catch (Throwable t) {
+                failure = t.toString();
+            }
+            if (failure != null) {
+                final String message = failure;
+                ui.post(() -> {
+                    addLog("run failed: " + message);
+                    toast("Run failed: " + tailText(message));
+                    refreshActions();
+                });
+                return;
+            }
+            String output;
+            try {
+                output = Workdir.run(service);
+            } catch (Throwable t) {
+                output = t.toString();
+            }
+            final String shown = output;
+            ui.post(() -> {
+                addLog("run finished\n" + tailText(shown));
+                toast("Run finished");
+                refreshActions();
+            });
+        }).start();
+    }
+
+    private void clearWorkdir() {
+        if (!bound || service == null) {
+            toast("Connect Shizuku first");
+            return;
+        }
+        workdirClear.setEnabled(false);
+        addLog("clearing " + Workdir.PATH);
+        new Thread(() -> {
+            String output;
+            try {
+                output = Workdir.clear(service);
+            } catch (Throwable t) {
+                output = t.toString();
+            }
+            final boolean cleared = output != null && output.trim().isEmpty();
+            final String shown = output;
+            ui.post(() -> {
+                if (cleared) {
+                    settings().edit().putBoolean(KEY_WORKDIR_CLEARED, true).apply();
+                    addLog("cleared " + Workdir.PATH);
+                    toast("Cleared");
+                } else {
+                    addLog("clear failed: " + shown);
+                    toast("Clear failed: " + tailText(shown));
+                }
+                refreshPayloadUi();
+            });
+        }).start();
     }
 
     /**
@@ -1109,6 +1214,16 @@ public class MainActivity extends Activity {
         boolean ready = bound;
         releaseVersion.setEnabled(ready);
         releasePrepare.setEnabled(ready);
+        if (workdirClear != null) {
+            workdirClear.setEnabled(ready);
+            workdirClear.setAlpha(ready ? 1f : 0.38f);
+            workdirStatus.setText(!ready
+                    ? "Connect Shizuku first: clearing needs the user service."
+                    : setting(KEY_WORKDIR_CLEARED, false)
+                    ? "Cleared. The next run creates " + Workdir.PATH
+                            + " again and copies both files."
+                    : "Left in place between runs: a run reuses it while the hashes match.");
+        }
         if (!ready) {
             releaseStatus.setText("Connect Shizuku first: the download stays disabled"
                     + " until the user service is bound.");

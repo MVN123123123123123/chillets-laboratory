@@ -1,0 +1,116 @@
+package dev.birrii.lab;
+
+import android.content.Context;
+import android.os.ParcelFileDescriptor;
+import android.os.RemoteException;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+
+/**
+ * The shell-side copy of the pair, where the exploit can actually run: the app
+ * is untrusted_app and the shell cannot read app-private files, so the bytes
+ * have to cross over.
+ *
+ * The directory is left in place between runs, and a run only copies when the
+ * hashes no longer match what the app downloaded. That is what makes the reuse
+ * safe: /data/local/tmp survives reboots and even uninstalls, so a stale pair
+ * from an older release can still be sitting there.
+ */
+final class Workdir {
+
+    static final String PATH = "/data/local/tmp/cve99491";
+    static final String EXPLOIT = PATH + "/" + PayloadStore.EXPLOIT;
+    static final String PROFILE = PATH + "/" + PayloadStore.PROFILE;
+
+    /** Written first, renamed onto the real name once the bytes are all there. */
+    private static final String TEMP = ".new";
+
+    private Workdir() {
+    }
+
+    /**
+     * Reads the two lines sha256sum prints. A missing or unparsable line counts
+     * as a mismatch, which sends the caller down the copy path.
+     */
+    static boolean matches(String sha256sumOutput, String exploitHash, String profileHash) {
+        if (sha256sumOutput == null || exploitHash == null || profileHash == null) {
+            return false;
+        }
+        boolean exploit = false;
+        boolean profile = false;
+        for (String line : sha256sumOutput.split("\n")) {
+            String[] parts = line.trim().split("\\s+");
+            if (parts.length < 2) {
+                continue;
+            }
+            if (parts[1].endsWith("/" + PayloadStore.EXPLOIT)
+                    && parts[0].equalsIgnoreCase(exploitHash)) {
+                exploit = true;
+            } else if (parts[1].endsWith("/" + PayloadStore.PROFILE)
+                    && parts[0].equalsIgnoreCase(profileHash)) {
+                profile = true;
+            }
+        }
+        return exploit && profile;
+    }
+
+    /** True when the directory already holds exactly the pair the app downloaded. */
+    static boolean current(Context context, IUserService service) throws RemoteException {
+        String output = service.run("sha256sum " + EXPLOIT + " " + PROFILE + " 2>/dev/null");
+        return matches(output,
+                PayloadStore.storedHash(context, PayloadStore.EXPLOIT),
+                PayloadStore.storedHash(context, PayloadStore.PROFILE));
+    }
+
+    /** Copies both files through the service; returns null or what went wrong. */
+    static String copy(Context context, IUserService service) {
+        String error = push(service, PayloadStore.exploit(context), EXPLOIT);
+        if (error != null) {
+            return PayloadStore.EXPLOIT + ": " + error;
+        }
+        error = push(service, PayloadStore.profile(context), PROFILE);
+        if (error != null) {
+            return PayloadStore.PROFILE + ": " + error;
+        }
+        return null;
+    }
+
+    private static String push(IUserService service, File source, String target) {
+        ParcelFileDescriptor descriptor;
+        try {
+            descriptor = service.openWrite(target + TEMP);
+        } catch (RemoteException e) {
+            return "open failed: " + e.getMessage();
+        }
+        try (InputStream in = new FileInputStream(source);
+             OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(descriptor)) {
+            byte[] buffer = new byte[256 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+        } catch (IOException e) {
+            return "write failed: " + e.getMessage();
+        }
+        try {
+            String landed = service.install(target + TEMP, target);
+            String expected = PayloadStore.sha256(source);
+            return expected.equalsIgnoreCase(landed == null ? "" : landed.trim())
+                    ? null : "hash mismatch: " + landed + " instead of " + expected;
+        } catch (IOException | RemoteException e) {
+            return "install failed: " + e.getMessage();
+        }
+    }
+
+    static String run(IUserService service) throws RemoteException {
+        return service.run("cd " + PATH + " && ./" + PayloadStore.EXPLOIT + " 2>&1");
+    }
+
+    static String clear(IUserService service) throws RemoteException {
+        return service.run("rm -rf " + PATH);
+    }
+}

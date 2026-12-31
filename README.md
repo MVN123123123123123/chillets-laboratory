@@ -34,9 +34,25 @@ String info();                // uid, kernel, pagesize, selinux, seccomp
 | Not connected | Shizuku is not running, or access has not been granted |
 | Ready | Shizuku connected and the user service bound |
 
-**Run Exploit** is the placeholder for the workflow and stays dimmed until the
-user service is bound; **Connect Shizuku** is the reverse - it dims once the
-service is bound, because there is nothing left for it to do.
+**Run Exploit** stays dimmed until the user service is bound; **Connect Shizuku**
+is the reverse - it dims once the service is bound, because there is nothing
+left for it to do.
+
+A run works from the shell-side copy of the pair, `/data/local/tmp/cve99491`:
+
+- the files are pushed there only when the sha256 of what already sits there no
+  longer matches `files/payload.sha256`, so every run after the first moves
+  nothing;
+- the copy goes through the user service: it opens the file, the app writes the
+  bytes through the descriptor, then the service makes it executable and renames
+  it onto the final name. The rename is atomic, so a half-written file never
+  becomes the runnable one, and the service returns the sha256 of what landed;
+- the command is `cd /data/local/tmp/cve99491 && ./exploit`, and its combined
+  output lands in the log.
+
+That directory survives reboots and even uninstalls, which is exactly why the
+hash check is there: a pair left over from an older release must not be run by
+mistake.
 
 Device rows: model, device, Android release, ABI, page size.
 Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.
@@ -80,7 +96,10 @@ A profile already in place is copied to the backup directory before the new one
 is moved in, so the previous profile is never lost. The block stays disabled
 until the user service is bound.
 
-Under them, **Reset ADB key** replaces the RSA key offered on the localhost ADB
+Under them, **Clear Working Directory** removes `/data/local/tmp/cve99491`; the next run
+creates it again and copies both files, and the row says so until that happens.
+
+**Reset ADB key** replaces the RSA key offered on the localhost ADB
 channel; the device then has to authorize the new key before Shizuku can be
 started over ADB. The About rows show version, app id, whether a key is stored,
 and the current Shizuku state.
