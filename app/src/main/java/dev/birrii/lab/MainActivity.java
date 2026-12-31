@@ -176,20 +176,30 @@ public class MainActivity extends Activity {
     }
 
     private void checkVersion(IUserService connected) {
-        addLog("user service connected, checking its version");
+        addLog("user service connected, checking it");
         new Thread(() -> {
-            int remote;
+            String info;
+            int declared;
             try {
-                remote = connected.version();
+                info = connected.info();
             } catch (Throwable t) {
-                remote = -1;
+                info = "error=" + t;
             }
-            final int version = remote;
+            try {
+                declared = connected.version();
+            } catch (Throwable t) {
+                declared = -1;
+            }
+            final String raw = info;
+            final int version = versionFrom(info, declared);
+            final int answer = declared;
             ui.post(() -> {
                 service = connected;
                 serviceVersion = version;
                 bound = true;
                 binding = false;
+                addLog("user service says " + raw.trim().replace('\n', ' ')
+                        + " (version() answered " + answer + ")");
                 if (version == IUserService.VERSION) {
                     addLog("user service ready, version " + version);
                 } else {
@@ -202,6 +212,27 @@ public class MainActivity extends Activity {
                 refreshPayloadUi();
             });
         }).start();
+    }
+
+    /**
+     * The version the service reports about itself. info() exists in every
+     * version of the interface, so it answers even when the process predates
+     * version() - an unknown transaction there reads back as 0, which would
+     * otherwise look like a service that is merely old.
+     */
+    private static int versionFrom(String info, int declared) {
+        if (info != null) {
+            for (String line : info.split("\n")) {
+                if (line.startsWith("version=")) {
+                    try {
+                        return Integer.parseInt(line.substring("version=".length()).trim());
+                    } catch (NumberFormatException ignored) {
+                        return -1;
+                    }
+                }
+            }
+        }
+        return declared;
     }
 
     @Override
@@ -619,7 +650,7 @@ public class MainActivity extends Activity {
             binding = true;
             connection = newConnection(++bindGeneration);
             Shizuku.bindUserService(serviceArgs(), connection);
-            addLog("binding user service, tag v" + IUserService.VERSION);
+            addLog("binding user service, tag " + tag());
         } catch (Throwable t) {
             binding = false;
             addLog("bind failed: " + t);
@@ -640,9 +671,25 @@ public class MainActivity extends Activity {
                 new ComponentName(getPackageName(), UserService.class.getName()))
                 .daemon(false)
                 .processNameSuffix("shell" + IUserService.VERSION)
-                .tag("v" + IUserService.VERSION)
+                .tag(tag())
                 .debuggable(false)
                 .version(IUserService.VERSION);
+    }
+
+    /**
+     * The tag is the record key on Shizuku's side, so it carries the install
+     * time as well as the AIDL version: every reinstall gets a record of its
+     * own, and therefore a process running the code that was just installed.
+     * Without the stamp, a process from a previous install can answer forever,
+     * and an older server that ignores the version never replaces it.
+     */
+    private String tag() {
+        long stamp = 0;
+        try {
+            stamp = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+        } catch (Throwable ignored) {
+        }
+        return "v" + IUserService.VERSION + "-" + stamp;
     }
 
     // --------------------------------------------------------------- state

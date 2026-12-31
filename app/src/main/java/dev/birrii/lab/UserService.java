@@ -94,6 +94,9 @@ public class UserService extends IUserService.Stub {
         sb.append("pagesize=").append(pageSize()).append('\n');
         sb.append("selinux=").append(selinux()).append('\n');
         sb.append("seccomp=").append(seccomp()).append('\n');
+        sb.append("version=").append(VERSION).append('\n');
+        sb.append("pid=").append(android.os.Process.myPid()).append('\n');
+        sb.append("apk=").append(System.getProperty("java.class.path", "?")).append('\n');
         return sb.toString();
     }
 
