@@ -11,6 +11,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.text.InputType;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -24,6 +25,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -116,6 +118,12 @@ public class MainActivity extends Activity {
     private TextView aboutAppId;
     private TextView aboutKey;
     private TextView aboutShizuku;
+    private EditText exploitUrl;
+    private MaterialButton exploitPrepare;
+    private TextView exploitStatus;
+    private EditText profileUrl;
+    private MaterialButton profilePrepare;
+    private TextView profileStatus;
     private BottomNavigationView nav;
     private boolean inShowTab;
 
@@ -263,7 +271,7 @@ public class MainActivity extends Activity {
         binding = false;
         bound = false;
         service = null;
-        refreshDetails();
+        ui.post(this::refreshDetails);
     };
 
     private final Shizuku.OnRequestPermissionResultListener permissionListener =
@@ -641,6 +649,7 @@ public class MainActivity extends Activity {
         }
         styleStatus(cOnSurface, cOnSurfaceVariant);
         styleBadge("?", cOnSurfaceVariant, cSurfaceContainerHighest);
+        refreshPayloadUi();
     }
 
     private void styleStatus(int titleColor, int subtitleColor) {
@@ -799,6 +808,30 @@ public class MainActivity extends Activity {
                 KEY_LOG_ROUND_TRIPS, false);
         body.addView(connection);
 
+        addSection(body, "Download exploit");
+        PayloadCard exploit = payloadCard(
+                "The exploit the lab runs through the shell service. Prepare downloads"
+                        + " the link and stores it as " + PayloadStore.EXPLOIT + " in "
+                        + PayloadStore.dir(this) + ", beside the profile and nothing else.",
+                "https://…/exploit",
+                v -> preparePayload(true));
+        exploitUrl = exploit.url;
+        exploitPrepare = exploit.prepare;
+        exploitStatus = exploit.status;
+        body.addView(exploit.card);
+
+        addSection(body, "Download profile");
+        PayloadCard profile = payloadCard(
+                "The profile that goes with the exploit. It is always stored as "
+                        + PayloadStore.PROFILE + "; a profile already in place is copied to "
+                        + PayloadStore.backups(this) + " before the new one lands.",
+                "https://…/profile.json",
+                v -> preparePayload(false));
+        profileUrl = profile.url;
+        profilePrepare = profile.prepare;
+        profileStatus = profile.status;
+        body.addView(profile.card);
+
         addSection(body, "ADB key");
         LinearLayout keys = card();
         TextView note = new TextView(this);
@@ -903,6 +936,7 @@ public class MainActivity extends Activity {
         aboutVersion.setText(version);
         aboutAppId.setText(getPackageName());
         aboutKey.setText(AdbKey.stored(this) ? "stored" : "not generated");
+        refreshPayloadUi();
         if (!safePing()) {
             aboutShizuku.setText("not running");
         } else {
@@ -933,6 +967,106 @@ public class MainActivity extends Activity {
         addLog("ADB key reset");
         refreshSettingsInfo();
         toast("New ADB key generated");
+    }
+
+    /** One download block: the information, the link field, Prepare, the state. */
+    private static final class PayloadCard {
+        LinearLayout card;
+        EditText url;
+        MaterialButton prepare;
+        TextView status;
+    }
+
+    private PayloadCard payloadCard(String information, String hint,
+                                    View.OnClickListener click) {
+        PayloadCard holder = new PayloadCard();
+        LinearLayout card = card();
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+
+        TextView info = new TextView(this);
+        info.setText(information);
+        info.setTextColor(cOnSurfaceVariant);
+        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        info.setLineSpacing(dp(3), 1f);
+        card.addView(info);
+        card.addView(spacer(12));
+
+        EditText url = new EditText(this);
+        url.setHint(hint);
+        url.setSingleLine(true);
+        url.setTextColor(cOnSurface);
+        url.setHintTextColor(cOnSurfaceVariant);
+        url.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        GradientDrawable field = new GradientDrawable();
+        field.setColor(cSurfaceContainerHighest);
+        field.setCornerRadius(dp(14));
+        url.setBackground(field);
+        url.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.addView(url);
+
+        card.addView(spacer(12));
+        MaterialButton prepare = compactButton("Prepare", click);
+        card.addView(prepare);
+
+        card.addView(spacer(10));
+        TextView status = new TextView(this);
+        status.setTextColor(cOnSurfaceVariant);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        card.addView(status);
+
+        holder.card = card;
+        holder.url = url;
+        holder.prepare = prepare;
+        holder.status = status;
+        return holder;
+    }
+
+    private void preparePayload(boolean asExploit) {
+        if (!bound) {
+            toast("Connect Shizuku first");
+            return;
+        }
+        EditText field = asExploit ? exploitUrl : profileUrl;
+        MaterialButton button = asExploit ? exploitPrepare : profilePrepare;
+        String link = field.getText().toString().trim();
+        if (link.isEmpty()) {
+            toast("Paste a link first");
+            return;
+        }
+        button.setEnabled(false);
+        addLog("preparing " + (asExploit ? PayloadStore.EXPLOIT : PayloadStore.PROFILE)
+                + " from " + link);
+        new Thread(() -> {
+            PayloadStore.Result result = PayloadStore.download(this, link, !asExploit);
+            ui.post(() -> {
+                if (result.ok()) {
+                    addLog("stored " + result.file.getName() + " ("
+                            + result.file.length() + " bytes) in "
+                            + result.file.getParent());
+                    toast(asExploit ? "Exploit ready" : "Profile ready");
+                } else {
+                    addLog("prepare failed: " + result.error);
+                    toast("Prepare failed: " + result.error);
+                }
+                refreshPayloadUi();
+            });
+        }).start();
+    }
+
+    private void refreshPayloadUi() {
+        if (exploitStatus == null) {
+            return;
+        }
+        boolean ready = bound;
+        String gate = "Connect Shizuku first: these downloads stay disabled until"
+                + " the user service is bound.";
+        exploitUrl.setEnabled(ready);
+        exploitPrepare.setEnabled(ready);
+        profileUrl.setEnabled(ready);
+        profilePrepare.setEnabled(ready);
+        exploitStatus.setText(ready ? PayloadStore.describe(PayloadStore.exploit(this)) : gate);
+        profileStatus.setText(ready ? PayloadStore.describe(PayloadStore.profile(this)) : gate);
     }
 
     private BottomNavigationView buildBottomNav() {

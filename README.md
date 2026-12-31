@@ -46,7 +46,24 @@ Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.
 | Connect on launch | on | Bind the user service when the screen opens, when Shizuku is running and access is granted. The Connect button always connects, whatever this says |
 | Log service round trips | off | Write every `info()` call, and how long it took, to the log |
 
-Under it, **Reset ADB key** replaces the RSA key offered on the localhost ADB
+**Download exploit** and **Download profile** each take a link, then store the
+file in the payload directory:
+
+```
+files/payload/
+├── exploit        the binary, whatever the link was called
+└── profile.json   always this name
+files/payload-backup/profile-YYYYmmdd-HHmmss.json
+```
+
+The payload directory holds exactly those two files: anything else that turns
+up in it is removed, and a download lands in the cache directory first so a
+broken transfer never leaves half a file behind. A profile already in place is
+copied to the backup directory before the new one is moved in, so the previous
+profile is never lost. Both blocks stay disabled until the user service is
+bound.
+
+Under them, **Reset ADB key** replaces the RSA key offered on the localhost ADB
 channel; the device then has to authorize the new key before Shizuku can be
 started over ADB. The About rows show version, app id, whether a key is stored,
 and the current Shizuku state.
