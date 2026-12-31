@@ -10,46 +10,55 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * The two files the lab works with, kept side by side in one directory that
  * holds nothing else: the exploit binary and the profile JSON.
  *
- * The directory is the contract. Everything that reads them looks in one place
- * and can assume both are there, so anything else that turns up in it is
- * removed, and a download lands in the cache directory first so a broken
- * transfer never leaves half a file where a whole one is expected.
+ * Both come from one GitHub release, so they are fetched together: a version
+ * names the release and the two assets are staged in the cache directory
+ * first. Either both land in the payload directory or neither does, because a
+ * mismatched pair is worse than no pair - the profile describes the kernel the
+ * exploit was built for.
  *
  * A new profile never lands on top of the old one: the old copy goes to the
- * backup directory under a timestamped name first, because a profile that came
- * from another device is the first thing to check when a run stops working.
+ * backup directory under a timestamped name first.
  */
 final class PayloadStore {
 
+    static final String REPO = "birrii/CVE-2026-99491";
+    static final String RELEASE_BASE = "https://github.com/" + REPO + "/releases/download/";
+
+    /** Asset names inside the release. */
+    static final String ASSET_EXPLOIT = "exp";
+    static final String ASSET_PROFILE = "profile.json";
+
+    /** Names in the payload directory. */
     static final String EXPLOIT = "exploit";
     static final String PROFILE = "profile.json";
 
+    private static final Pattern VERSION = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
     private static final long MAX_BYTES = 64L * 1024 * 1024;
 
-    /** Either the file that is now in place, or the reason there is none. */
+    /** Null error means both files are in place. */
     static final class Result {
-        final File file;
         final String error;
 
-        private Result(File file, String error) {
-            this.file = file;
+        private Result(String error) {
             this.error = error;
         }
 
-        static Result ok(File file) {
-            return new Result(file, null);
+        static Result success() {
+            return new Result(null);
         }
 
         static Result failed(String error) {
-            return new Result(null, error);
+            return new Result(error);
         }
 
         boolean ok() {
@@ -58,6 +67,10 @@ final class PayloadStore {
     }
 
     private PayloadStore() {
+    }
+
+    static String releaseUrl(String base, String version, String asset) {
+        return base + version + "/" + asset;
     }
 
     static File dir(Context context) {
@@ -77,16 +90,53 @@ final class PayloadStore {
     }
 
     /** Blocking: call from a worker thread. */
-    static Result download(Context context, String url, boolean asProfile) {
-        String link = url == null ? "" : url.trim();
-        if (!link.startsWith("https://") && !link.startsWith("http://")) {
-            return Result.failed("the link must start with https:// or http://");
+    static Result fetchRelease(Context context, String version) {
+        return fetchRelease(context, RELEASE_BASE, version);
+    }
+
+    /** The base is a parameter so the release host can be pointed elsewhere. */
+    static Result fetchRelease(Context context, String base, String version) {
+        String tag = version == null ? "" : version.trim();
+        if (!VERSION.matcher(tag).matches()) {
+            return Result.failed("the version may only hold letters, digits, dot, dash"
+                    + " and underscore");
         }
-        File directory = dir(context);
-        if (!directory.isDirectory() && !directory.mkdirs()) {
-            return Result.failed("could not create " + directory);
+        File staging = new File(context.getCacheDir(), "release-" + tag);
+        try {
+            deleteTree(staging);
+            if (!staging.mkdirs()) {
+                return Result.failed("could not create " + staging);
+            }
+            File stagedExploit = new File(staging, EXPLOIT);
+            File stagedProfile = new File(staging, PROFILE);
+            String exploitError = fetch(releaseUrl(base, tag, ASSET_EXPLOIT), stagedExploit);
+            if (exploitError != null) {
+                return Result.failed(ASSET_EXPLOIT + ": " + exploitError);
+            }
+            String profileError = fetch(releaseUrl(base, tag, ASSET_PROFILE), stagedProfile);
+            if (profileError != null) {
+                return Result.failed(ASSET_PROFILE + ": " + profileError);
+            }
+            File directory = dir(context);
+            if (!directory.isDirectory() && !directory.mkdirs()) {
+                return Result.failed("could not create " + directory);
+            }
+            backUpProfile(context);
+            Files.move(stagedExploit.toPath(), exploit(context).toPath(),
+                    StandardCopyOption.REPLACE_EXISTING);
+            Files.move(stagedProfile.toPath(), profile(context).toPath(),
+                    StandardCopyOption.REPLACE_EXISTING);
+            purge(directory);
+            return Result.success();
+        } catch (IOException e) {
+            return Result.failed(e.toString());
+        } finally {
+            deleteTree(staging);
         }
-        File temporary = new File(context.getCacheDir(), "payload-download");
+    }
+
+    /** Returns null when the file landed, or why it did not. */
+    private static String fetch(String link, File target) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(link).openConnection();
@@ -96,44 +146,30 @@ final class PayloadStore {
             connection.setRequestProperty("User-Agent", "BirriiLab");
             int code = connection.getResponseCode();
             if (code / 100 != 2) {
-                return Result.failed("HTTP " + code);
+                return "HTTP " + code;
             }
             long total = 0;
             try (InputStream in = connection.getInputStream();
-                 OutputStream out = new FileOutputStream(temporary)) {
+                 OutputStream out = new FileOutputStream(target)) {
                 byte[] buffer = new byte[64 * 1024];
                 int read;
                 while ((read = in.read(buffer)) != -1) {
                     total += read;
                     if (total > MAX_BYTES) {
-                        return Result.failed("the file is larger than 64 MB");
+                        return "larger than 64 MB";
                     }
                     out.write(buffer, 0, read);
                 }
             }
             if (total == 0) {
-                return Result.failed("the server sent no data");
+                return "the server sent no data";
             }
-            if (asProfile) {
-                backUpProfile(context);
-            }
-            File target = asProfile ? profile(context) : exploit(context);
-            if (target.exists() && !target.delete()) {
-                return Result.failed("could not replace " + target.getName());
-            }
-            if (!temporary.renameTo(target)) {
-                return Result.failed("could not move the download into place");
-            }
-            purge(directory);
-            return Result.ok(target);
+            return null;
         } catch (IOException e) {
-            return Result.failed(e.toString());
+            return e.toString();
         } finally {
             if (connection != null) {
                 connection.disconnect();
-            }
-            if (temporary.exists() && !temporary.delete()) {
-                temporary.deleteOnExit();
             }
         }
     }
@@ -182,10 +218,10 @@ final class PayloadStore {
         file.delete();
     }
 
-    /** "1.2 MB · 18:40", or "not downloaded". */
+    /** "1.2 MB · 18:40", or "missing". */
     static String describe(File file) {
         if (file == null || !file.isFile()) {
-            return "not downloaded";
+            return "missing";
         }
         long bytes = file.length();
         String size;

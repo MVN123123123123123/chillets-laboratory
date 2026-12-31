@@ -46,22 +46,30 @@ Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.
 | Connect on launch | on | Bind the user service when the screen opens, when Shizuku is running and access is granted. The Connect button always connects, whatever this says |
 | Log service round trips | off | Write every `info()` call, and how long it took, to the log |
 
-**Download exploit** and **Download profile** each take a link, then store the
-file in the payload directory:
+**Download release** takes a version, not a link. The app fetches the two assets
+of that release itself:
+
+```
+https://github.com/birrii/CVE-2026-99491/releases/download/<version>/exp
+https://github.com/birrii/CVE-2026-99491/releases/download/<version>/profile.json
+```
+
+and stores them here:
 
 ```
 files/payload/
-├── exploit        the binary, whatever the link was called
+├── exploit        the release asset `exp`, renamed
 └── profile.json   always this name
 files/payload-backup/profile-YYYYmmdd-HHmmss.json
 ```
 
-The payload directory holds exactly those two files: anything else that turns
-up in it is removed, and a download lands in the cache directory first so a
-broken transfer never leaves half a file behind. A profile already in place is
-copied to the backup directory before the new one is moved in, so the previous
-profile is never lost. Both blocks stay disabled until the user service is
-bound.
+Both files come from one release and land together: they are staged in the
+cache directory first, so a release missing an asset, or a transfer that dies
+halfway, leaves the pair already in place untouched. The payload directory
+holds exactly those two files - anything else that turns up in it is removed.
+A profile already in place is copied to the backup directory before the new one
+is moved in, so the previous profile is never lost. The block stays disabled
+until the user service is bound.
 
 Under them, **Reset ADB key** replaces the RSA key offered on the localhost ADB
 channel; the device then has to authorize the new key before Shizuku can be

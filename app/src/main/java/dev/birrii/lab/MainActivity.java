@@ -118,12 +118,9 @@ public class MainActivity extends Activity {
     private TextView aboutAppId;
     private TextView aboutKey;
     private TextView aboutShizuku;
-    private EditText exploitUrl;
-    private MaterialButton exploitPrepare;
-    private TextView exploitStatus;
-    private EditText profileUrl;
-    private MaterialButton profilePrepare;
-    private TextView profileStatus;
+    private EditText releaseVersion;
+    private MaterialButton releasePrepare;
+    private TextView releaseStatus;
     private BottomNavigationView nav;
     private boolean inShowTab;
 
@@ -808,29 +805,20 @@ public class MainActivity extends Activity {
                 KEY_LOG_ROUND_TRIPS, false);
         body.addView(connection);
 
-        addSection(body, "Download exploit");
-        PayloadCard exploit = payloadCard(
-                "The exploit the lab runs through the shell service. Prepare downloads"
-                        + " the link and stores it as " + PayloadStore.EXPLOIT + " in "
-                        + PayloadStore.dir(this) + ", beside the profile and nothing else.",
-                "https://…/exploit",
-                v -> preparePayload(true));
-        exploitUrl = exploit.url;
-        exploitPrepare = exploit.prepare;
-        exploitStatus = exploit.status;
-        body.addView(exploit.card);
-
-        addSection(body, "Download profile");
-        PayloadCard profile = payloadCard(
-                "The profile that goes with the exploit. It is always stored as "
-                        + PayloadStore.PROFILE + "; a profile already in place is copied to "
-                        + PayloadStore.backups(this) + " before the new one lands.",
-                "https://…/profile.json",
-                v -> preparePayload(false));
-        profileUrl = profile.url;
-        profilePrepare = profile.prepare;
-        profileStatus = profile.status;
-        body.addView(profile.card);
+        addSection(body, "Download release");
+        PayloadCard release = payloadCard(
+                "Both files come from one release. The version you type is the tag in "
+                        + PayloadStore.RELEASE_BASE + "<version>/ , where the assets are "
+                        + PayloadStore.ASSET_EXPLOIT + " and " + PayloadStore.ASSET_PROFILE
+                        + ". They land as " + PayloadStore.EXPLOIT + " and "
+                        + PayloadStore.PROFILE + " in " + PayloadStore.dir(this)
+                        + ", the only two files there. Either both arrive or neither does.",
+                "release version, e.g. v1.0.0",
+                v -> prepareRelease());
+        releaseVersion = release.url;
+        releasePrepare = release.prepare;
+        releaseStatus = release.status;
+        body.addView(release.card);
 
         addSection(body, "ADB key");
         LinearLayout keys = card();
@@ -1022,32 +1010,31 @@ public class MainActivity extends Activity {
         return holder;
     }
 
-    private void preparePayload(boolean asExploit) {
+    private void prepareRelease() {
         if (!bound) {
             toast("Connect Shizuku first");
             return;
         }
-        EditText field = asExploit ? exploitUrl : profileUrl;
-        MaterialButton button = asExploit ? exploitPrepare : profilePrepare;
-        String link = field.getText().toString().trim();
-        if (link.isEmpty()) {
-            toast("Paste a link first");
+        String version = releaseVersion.getText().toString().trim();
+        if (version.isEmpty()) {
+            toast("Enter a release version first");
             return;
         }
-        button.setEnabled(false);
-        addLog("preparing " + (asExploit ? PayloadStore.EXPLOIT : PayloadStore.PROFILE)
-                + " from " + link);
+        releasePrepare.setEnabled(false);
+        addLog("fetching release " + version);
         new Thread(() -> {
-            PayloadStore.Result result = PayloadStore.download(this, link, !asExploit);
+            PayloadStore.Result result = PayloadStore.fetchRelease(this, version);
             ui.post(() -> {
                 if (result.ok()) {
-                    addLog("stored " + result.file.getName() + " ("
-                            + result.file.length() + " bytes) in "
-                            + result.file.getParent());
-                    toast(asExploit ? "Exploit ready" : "Profile ready");
+                    addLog("release " + version + " ready: "
+                            + PayloadStore.EXPLOIT + " "
+                            + PayloadStore.describe(PayloadStore.exploit(this)) + ", "
+                            + PayloadStore.PROFILE + " "
+                            + PayloadStore.describe(PayloadStore.profile(this)));
+                    toast("Release " + version + " ready");
                 } else {
-                    addLog("prepare failed: " + result.error);
-                    toast("Prepare failed: " + result.error);
+                    addLog("release " + version + " failed: " + result.error);
+                    toast("Failed: " + result.error);
                 }
                 refreshPayloadUi();
             });
@@ -1055,18 +1042,21 @@ public class MainActivity extends Activity {
     }
 
     private void refreshPayloadUi() {
-        if (exploitStatus == null) {
+        if (releaseStatus == null) {
             return;
         }
         boolean ready = bound;
-        String gate = "Connect Shizuku first: these downloads stay disabled until"
-                + " the user service is bound.";
-        exploitUrl.setEnabled(ready);
-        exploitPrepare.setEnabled(ready);
-        profileUrl.setEnabled(ready);
-        profilePrepare.setEnabled(ready);
-        exploitStatus.setText(ready ? PayloadStore.describe(PayloadStore.exploit(this)) : gate);
-        profileStatus.setText(ready ? PayloadStore.describe(PayloadStore.profile(this)) : gate);
+        releaseVersion.setEnabled(ready);
+        releasePrepare.setEnabled(ready);
+        if (!ready) {
+            releaseStatus.setText("Connect Shizuku first: the download stays disabled"
+                    + " until the user service is bound.");
+            return;
+        }
+        releaseStatus.setText(PayloadStore.EXPLOIT + "  "
+                + PayloadStore.describe(PayloadStore.exploit(this)) + "\n"
+                + PayloadStore.PROFILE + "  "
+                + PayloadStore.describe(PayloadStore.profile(this)));
     }
 
     private BottomNavigationView buildBottomNav() {
