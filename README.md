@@ -151,8 +151,33 @@ and the current Shizuku state.
 ./gradlew assembleDebug      # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK is signed with the debug key and installs as is. `assembleRelease`
-produces an unsigned APK, so signing it is left to whoever ships it.
+The debug APK is signed with a key the machine generates, so it installs as is
+but a new build will not install over an older one - Android refuses an update
+signed with a different key. Sign the release instead when the app has to be
+updated in place.
+
+### Signing
+
+Four environment variables switch release signing on: `RELEASE_KEYSTORE` (path
+to the keystore), `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and
+`RELEASE_KEY_PASSWORD`. Without them the release build is unsigned and still
+succeeds, so a clone builds without any setup.
+
+In CI the keystore itself comes from the `KEYSTORE_BASE64` secret, with
+`KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` alongside it:
+
+```sh
+keytool -genkeypair -keystore birrii.jks -alias birrii -keyalg RSA -keysize 4096 \
+        -validity 10000 -dname "CN=Birrii Lab"
+base64 -w0 birrii.jks | gh secret set KEYSTORE_BASE64 -R birrii/chillets-laboratory
+gh secret set KEYSTORE_PASSWORD -R birrii/chillets-laboratory
+gh secret set KEY_ALIAS -R birrii/chillets-laboratory
+gh secret set KEY_PASSWORD -R birrii/chillets-laboratory
+```
+
+The keystore is never committed (`*.jks` and `*.keystore` are ignored). The
+workflow decodes it into the runner's temp directory and runs `apksigner verify`
+before uploading, so an unsigned APK cannot pass as a signed one.
 
 Every push to `main` runs `.github/workflows/build.yml`, which builds both and
 uploads them as the `birrii-lab-apk` artifact. The runner installs platform 36
