@@ -26,8 +26,11 @@ public class UserService extends IUserService.Stub {
 
     private static final String TAG = "BirriiLabService";
 
-    /** Long enough for a slow command, short enough to not hang the app. */
-    private static final long RUN_TIMEOUT_MS = 30_000;
+    /**
+     * The exploit takes about five seconds in real_cred mode, so twenty leaves
+     * room without letting a wedged run hold the binder call open.
+     */
+    private static final long RUN_TIMEOUT_MS = 20_000;
 
     @Override
     public void destroy() {

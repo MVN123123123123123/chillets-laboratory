@@ -29,6 +29,13 @@ final class Workdir {
     /** Written first, renamed onto the real name once the bytes are all there. */
     private static final String TEMP = ".new";
 
+    /**
+     * Both are fixed for now. The mode is what the exploit is built to use, and
+     * the manager is the package it hands root to; neither is a user choice yet.
+     */
+    static final String MODE = "real_cred";
+    static final String MANAGER = "com.sukisu.nova";
+
     private Workdir() {
     }
 
@@ -106,8 +113,37 @@ final class Workdir {
         }
     }
 
+    /** The invocation, with the status echoed so the app can read how it ended. */
+    static String command() {
+        return "cd " + PATH + " && ./" + PayloadStore.EXPLOIT
+                + " --mode=" + MODE
+                + " --profile ./" + PayloadStore.PROFILE
+                + " --manager " + MANAGER
+                + " 2>&1; echo \"[exit $?]\"";
+    }
+
     static String run(IUserService service) throws RemoteException {
-        return service.run("cd " + PATH + " && ./" + PayloadStore.EXPLOIT + " 2>&1");
+        return service.run(command());
+    }
+
+    /**
+     * The status of the last command, or -1 when the output never reached the
+     * echo - a timeout or a panic leaves no line behind.
+     */
+    static int exitCode(String output) {
+        if (output == null) {
+            return -1;
+        }
+        int at = output.lastIndexOf("[exit ");
+        int end = at < 0 ? -1 : output.indexOf(']', at);
+        if (end < 0) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(output.substring(at + 6, end).trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     static String clear(IUserService service) throws RemoteException {

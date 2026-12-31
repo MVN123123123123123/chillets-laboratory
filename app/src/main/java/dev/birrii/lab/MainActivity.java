@@ -79,6 +79,8 @@ public class MainActivity extends Activity {
     private static final String KEY_CONNECT_ON_LAUNCH = "connect_on_launch";
     private static final String KEY_LOG_ROUND_TRIPS = "log_round_trips";
     private static final String KEY_WORKDIR_CLEARED = "workdir_cleared";
+    private static final String KEY_EXPLOIT_RAN = "exploit_ran";
+    private static final String KEY_EXPLOIT_RAN_AT = "exploit_ran_at";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.US);
@@ -126,6 +128,7 @@ public class MainActivity extends Activity {
     private TextView aboutShizuku;
     private MaterialButton runButton;
     private MaterialButton connectButton;
+    private TextView exploitState;
     private MaterialButton workdirClear;
     private TextView workdirStatus;
     private EditText releaseVersion;
@@ -741,6 +744,13 @@ public class MainActivity extends Activity {
         connectButton = tonalButton("Connect Shizuku", v -> showShizuku());
         body.addView(connectButton);
 
+        exploitState = new TextView(this);
+        exploitState.setTextColor(cOnSurfaceVariant);
+        exploitState.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        exploitState.setGravity(Gravity.CENTER);
+        exploitState.setPadding(0, dp(12), 0, 0);
+        body.addView(exploitState);
+
         addSection(body, "Device");
         LinearLayout device = card();
         detailModel = addRow(device, "MODEL", "-", true);
@@ -1061,9 +1071,20 @@ public class MainActivity extends Activity {
                 output = t.toString();
             }
             final String shown = output;
+            final int exit = Workdir.exitCode(shown);
             ui.post(() -> {
-                addLog("run finished\n" + tailText(shown));
-                toast("Run finished");
+                if (exit == 0) {
+                    settings().edit()
+                            .putBoolean(KEY_EXPLOIT_RAN, true)
+                            .putLong(KEY_EXPLOIT_RAN_AT, System.currentTimeMillis())
+                            .apply();
+                    addLog("run finished (exit 0)\n" + tailText(shown));
+                    toast("Run finished");
+                } else {
+                    addLog("run finished with " + (exit < 0 ? "no exit status" : "exit " + exit)
+                            + "\n" + tailText(shown));
+                    toast(exit < 0 ? "Run did not finish" : "Run failed (exit " + exit + ")");
+                }
                 refreshActions();
             });
         }).start();
@@ -1113,6 +1134,12 @@ public class MainActivity extends Activity {
         connectButton.setAlpha(connected ? 0.38f : 1f);
         runButton.setEnabled(connected);
         runButton.setAlpha(connected ? 1f : 0.38f);
+        if (exploitState != null) {
+            long at = settings().getLong(KEY_EXPLOIT_RAN_AT, 0L);
+            exploitState.setText(setting(KEY_EXPLOIT_RAN, false) && at > 0
+                    ? "Exploit ran \u00b7 " + clock.format(new Date(at))
+                    : "Exploit has not run yet");
+        }
     }
 
     /** One download block: the information, the link field, Prepare, the state. */

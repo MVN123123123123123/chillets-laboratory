@@ -47,12 +47,26 @@ A run works from the shell-side copy of the pair, `/data/local/tmp/cve99491`:
   bytes through the descriptor, then the service makes it executable and renames
   it onto the final name. The rename is atomic, so a half-written file never
   becomes the runnable one, and the service returns the sha256 of what landed;
-- the command is `cd /data/local/tmp/cve99491 && ./exploit`, and its combined
-  output lands in the log.
+- the command is
+
+  ```
+  cd /data/local/tmp/cve99491 && ./exploit --mode=real_cred \
+      --profile ./profile.json --manager com.sukisu.nova 2>&1; echo "[exit $?]"
+  ```
+
+  The mode and the manager package are fixed for now. The echoed status is how
+  the app learns whether the run ended cleanly; the rest of the output goes to
+  the log.
 
 That directory survives reboots and even uninstalls, which is exactly why the
 hash check is there: a pair left over from an older release must not be run by
 mistake.
+
+Home tracks two states only: the exploit has run, or it has not. A clean exit
+sets it and shows the time; a non-zero status, a timeout or a panic that takes
+the phone down leaves it alone. The exploit itself signals nothing to the
+manager - it either gets root or the kernel panics, and the manager notices on
+its own side.
 
 Device rows: model, device, Android release, ABI, page size.
 Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.
