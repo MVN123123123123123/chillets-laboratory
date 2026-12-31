@@ -3633,6 +3633,80 @@ this Image after the change: `[ids] page_alloc=320 page_free=318`, base vote
 
 ---
 
+## Redmi Note 17 Pro 5G (iolite / iolite_ru), HyperOS OS3.0.303.0.WDQRUXM — 6.6.98-android15-8-g419df26dc5f3-ab15657403-4k
+
+### F1 — identify
+
+- Model `iolite` / `iolite_ru` (Redmi Note 17 Pro 5G), build `OS3.0.303.0.WDQRUXM`
+  (HyperOS 3.0, Russia, Android 16).
+- `uname -r` `6.6.98-android15-8-g419df26dc5f3-ab15657403-4k`, 4K pages.
+- `begin_new_exec` still calls `posix_cpu_timers_exit()` before
+  `exit_itimers()`; **vulnerable**.
+
+### F2 — factory artifacts
+
+| file | sha256 |
+|---|---|
+| `boot.img` | `d93907d068dd646ac863af880ad3dc88bcfee2475898c61240060ac9e0e17c70` |
+
+- `Image` banner: `Linux version 6.6.98-android15-8-g419df26dc5f3-ab15657403-4k`.
+- BTF: `cred` 0xb8, `task_struct` 0x12c0 (`task_cred_off = 0x820`),
+  `k_itimer` 0x108 (`it` at 0x78).
+- `task_alloc_bytes = 0x12c0` (BTF sizeof `task_struct`, no vendor extension).
+- `alloc_req_off = 0x10`, `selinux_blob_off = 0x0`.
+
+### F3 — the two call sites
+
+- `init_posix_timers` → `timer_alloc = 0x108`.
+- `do_timer_create` → `timer_site = 0xffffffc0801950fc`.
+- `copy_process` → `copy_process_low21 = 0xab810`.
+
+### F4 — cred / task geometry
+
+| constant | value | source |
+|---|---|---|
+| `timer_alloc` | `0x108` | `init_posix_timers` cache size / BTF `k_itimer` |
+| `timer_node_off` | `0x78` | BTF `k_itimer.it` (+0x78) → `cpu_timer.node` (+0) |
+| `cred_req` / `cred_size` | `0xb8` | BTF `cred` |
+| `cred_alloc` | `0xc0` | `SLAB_HWCACHE_ALIGN` on 0xb8 request |
+| `task_cred_off` | `0x820` | BTF `task_struct.cred` |
+| `task_alloc_bytes` | `0x12c0` | BTF `task_struct` |
+| `alloc_req_off` | `0x10` | BTF `trace_event_raw_kmem_cache_alloc` |
+| `fullcap` | `0x1ffffffffff` | `cap_last_cap` |
+
+`selinux_blob_off = 0x0`: SELinux is the first cred-blob contributor on this
+image (landlock does not contribute a cred blob here).
+
+### F5 — symbols
+
+`selinux_state 0xffffffc082338eb0`, `panic_on_warn 0xffffffc0820eae08`,
+`root_user 0xffffffc08210f1e0`, `init_user_ns 0xffffffc08210ef50`,
+`init_ucounts 0xffffffc082110cb0`, `init_groups 0xffffffc082110740`.
+
+### F6 — profile
+
+`conf/6.6.98-android15-8-g419df26dc5f3-ab15657403-4k.conf` is the profile.
+
+- `slab_order = 1` (4K pages, `slab_size = 8192`).
+- `pcp_free = 1` — notable for a 6.6 profile (normally set on 6.1 profiles);
+  explicitly set here for reclaim / `/proc/slabinfo` gating on this build.
+- `--target` / `--selfcheck`: not run in QEMU; profile validated directly on
+  hardware (see F12–F16).
+
+### F7–F11 — QEMU
+
+QEMU not run; verified directly on hardware (F12–F13).
+
+### F12–F16 — hardware / field report
+
+Verified on a real Redmi Note 17 Pro 5G (`iolite_ru`), `OS3.0.303.0.WDQRUXM`,
+kernel `6.6.98-android15-8-g419df26dc5f3-ab15657403-4k`:
+
+- temporary root shell obtained;
+- fake credential took effect (`ksud` / KernelSU started, not just uid=0 shell);
+- KernelSU modules installed and working normally;
+- stable across repeated runs, no panic/warn.
+
 ## Unattributed GKI build — `timerroot-port/boot.img`, 6.1.172-android14-11-g1c369adfa332-ab16037590
 
 The loose `boot.img` at the top of `timerroot-port/` is a factory image with
