@@ -48,7 +48,7 @@ import rikka.shizuku.Shizuku;
  */
 public class MainActivity extends Activity {
 
-    private static final String TAG = "ChilletLab";
+    private static final String TAG = "BirriiLab";
     private static final int REQUEST_CODE = 1001;
 
     private int cSurface;
@@ -846,13 +846,13 @@ public class MainActivity extends Activity {
         return body;
     }
 
-    /** Home header: the pal's rounded display face, then a quiet subtitle. */
+    /** Home header: the rounded display face, then a quiet subtitle. */
     private LinearLayout brandHeader(String subtitle) {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         AppTitleView name = new AppTitleView(this);
-        name.setText("Chillet's Laboratory");
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 34);
+        name.setText("Birrii Lab");
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
         TextView sub = new TextView(this);
         sub.setText(subtitle);
         sub.setTextColor(cOnSurfaceVariant);
@@ -1021,7 +1021,7 @@ public class MainActivity extends Activity {
         try {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("Chillet's Laboratory",
+                cm.setPrimaryClip(ClipData.newPlainText("Birrii Lab",
                         logText.getText()));
                 addLog("log copied");
             }

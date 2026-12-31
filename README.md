@@ -1,4 +1,4 @@
-# Chillet's Laboratory — base
+# Birrii Lab — base
 
 A minimal Android app that runs its privileged work through a **Shizuku user
 service**. Nothing else: the screen is a status card, the device rows and the

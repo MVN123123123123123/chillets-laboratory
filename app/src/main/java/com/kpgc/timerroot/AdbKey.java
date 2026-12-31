@@ -17,7 +17,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * The RSA key Chillet's Laboratory uses on its own localhost ADB channel.
+ * The RSA key Birrii Lab uses on its own localhost ADB channel.
  *
  * The public half has to be written in the exact binary format adbd stores in
  * /data/misc/adb/adb_keys and sends in A_AUTH RSAPUBLICKEY: one line of
@@ -26,7 +26,7 @@ import android.content.SharedPreferences;
  */
 final class AdbKey {
 
-    static final String NAME = "chilletlab";
+    static final String NAME = "birriilab";
     private static final String PREFS = "adb_key";
     private static final String KEY_PRIVATE = "private_key";
 
@@ -75,7 +75,7 @@ final class AdbKey {
         return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(der));
     }
 
-    /** base64(blob) + " chilletlab", without the trailing newline. */
+    /** base64(blob) + " birriilab", without the trailing newline. */
     static String publicKeyLine(RSAPublicKey key) {
         return Base64.getEncoder().encodeToString(publicKeyBlob(key)) + " " + NAME;
     }

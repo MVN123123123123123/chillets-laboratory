@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class UserService extends IUserService.Stub {
 
-    private static final String TAG = "ChilletLabService";
+    private static final String TAG = "BirriiLabService";
 
     /** Long enough for a slow command, short enough to not hang the app. */
     private static final long RUN_TIMEOUT_MS = 30_000;
