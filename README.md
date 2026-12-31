@@ -52,9 +52,11 @@ Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.
 gradle assembleDebug
 ```
 
+Application id and namespace are `dev.birrii.lab`.
+
 `dev.rikka.shizuku:api` and `:provider` come from Maven Central; `aidl` is
 enabled in `app/build.gradle` because the service interface is defined in
-`app/src/main/aidl`.
+`app/src/main/aidl/dev/birrii/lab`.
 
 ## Adding your own feature
 

@@ -1,4 +1,4 @@
-package com.kpgc.timerroot;
+package dev.birrii.lab;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;

@@ -1,4 +1,4 @@
-package com.kpgc.timerroot;
+package dev.birrii.lab;
 
 /**
  * The boundary between the app and the process Shizuku starts as the shell

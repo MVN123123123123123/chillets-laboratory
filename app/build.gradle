@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'com.kpgc.timerroot'
+    namespace 'dev.birrii.lab'
     compileSdk 36
 
     defaultConfig {
-        applicationId 'com.kpgc.timerroot'
+        applicationId 'dev.birrii.lab'
         minSdk 30
         targetSdk 36
         versionCode 1

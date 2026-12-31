@@ -1,4 +1,4 @@
-package com.kpgc.timerroot;
+package dev.birrii.lab;
 
 import android.app.Activity;
 import android.content.ClipData;

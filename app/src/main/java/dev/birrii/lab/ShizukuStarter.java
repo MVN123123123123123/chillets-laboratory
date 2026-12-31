@@ -1,4 +1,4 @@
-package com.kpgc.timerroot;
+package dev.birrii.lab;
 
 import android.content.Context;
 import android.content.Intent;

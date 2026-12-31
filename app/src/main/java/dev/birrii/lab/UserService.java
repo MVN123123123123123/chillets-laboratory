@@ -1,4 +1,4 @@
-package com.kpgc.timerroot;
+package dev.birrii.lab;
 
 import android.system.Os;
 import android.util.Log;

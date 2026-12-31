@@ -1,4 +1,4 @@
-package com.kpgc.timerroot;
+package dev.birrii.lab;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
