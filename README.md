@@ -148,8 +148,16 @@ and the current Shizuku state.
 ## Build
 
 ```sh
-gradle assembleDebug
+./gradlew assembleDebug      # app/build/outputs/apk/debug/app-debug.apk
 ```
+
+The debug APK is signed with the debug key and installs as is. `assembleRelease`
+produces an unsigned APK, so signing it is left to whoever ships it.
+
+Every push to `main` runs `.github/workflows/build.yml`, which builds both and
+uploads them as the `birrii-lab-apk` artifact. The runner installs platform 36
+and build-tools 35.0.0 - AGP 8.7.3's default, and where `aidl` comes from - so
+no Android SDK has to be present already.
 
 Application id and namespace are `dev.birrii.lab`.
 
@@ -160,8 +168,10 @@ enabled in `app/build.gradle` because the service interface is defined in
 ## Adding your own feature
 
 1. Add the call to `IUserService` (and its implementation in `UserService`).
-2. Bump `version(1)` in `MainActivity.serviceArgs()` — Shizuku keeps a cached
-   user service per version.
+2. Bump `IUserService.VERSION` in the AIDL. It feeds the tag, the process name
+   and `.version()`, so a new build gets a record and a process of its own
+   instead of the one Shizuku cached for the previous build. Add the version to
+   `info()` too, which is where the app reads it from.
 3. Call it from the UI through `service`, and log the result with `addLog()`.
 
 ## License
