@@ -18,9 +18,8 @@ import java.util.concurrent.TimeUnit;
  * network going away. Two paths remain, and this class tries them in order:
  *
  * <ul>
- * <li><b>adb</b> - 127.0.0.1:persist.adb.tcp.port with the Chillet's Laboratory key.
- * That is the same channel {@link AutoRootService} uses at boot and needs the
- * auto-root channel installed once.</li>
+ * <li><b>adb</b> - 127.0.0.1 on adbd's TCP port with this app's own key. It
+ * needs the key authorized in adb_keys once.</li>
  * <li><b>su</b> - KernelSU's su runs the starter as uid 0, which is Shizuku's
  * own "root" launch mode.</li>
  * </ul>
@@ -136,9 +135,9 @@ final class ShizukuStarter {
      */
     static boolean serverRunning(Context context) {
         try {
-            java.security.KeyPair pair = AutoRoot.keyPair(context);
+            java.security.KeyPair pair = AdbKey.keyPair(context);
             AdbLocal.Result result = AdbLocal.shell("127.0.0.1",
-                    AutoRoot.adbPort(context), pair.getPrivate(),
+                    AdbLocal.DEFAULT_PORT, pair.getPrivate(),
                     (java.security.interfaces.RSAPublicKey) pair.getPublic(),
                     "pidof shizuku_server", 15000);
             return result.finished && isPid(result.output);
@@ -224,13 +223,13 @@ final class ShizukuStarter {
      */
     private static Result startOverAdb(Context context, Starter starter) {
         try {
-            java.security.KeyPair pair = AutoRoot.keyPair(context);
+            java.security.KeyPair pair = AdbKey.keyPair(context);
             String command = "L=\"" + starter.library + "\"; "
                     + "APK=\"" + starter.apk + "\"; "
                     + "LOG=\"" + starter.log + "\"; "
                     + DETACH_AND_WAIT;
             AdbLocal.Result result = AdbLocal.shell("127.0.0.1",
-                    AutoRoot.adbPort(context), pair.getPrivate(),
+                    AdbLocal.DEFAULT_PORT, pair.getPrivate(),
                     (java.security.interfaces.RSAPublicKey) pair.getPublic(),
                     command, 45000);
             String output = result.output == null ? "" : result.output.trim();

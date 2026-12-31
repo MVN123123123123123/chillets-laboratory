@@ -7,9 +7,14 @@ import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
+import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.RSAPublicKeySpec;
 import java.util.Base64;
+
+import android.content.Context;
+import android.content.SharedPreferences;
 
 /**
  * The RSA key Chillet's Laboratory uses on its own localhost ADB channel.
@@ -21,7 +26,9 @@ import java.util.Base64;
  */
 final class AdbKey {
 
-    static final String NAME = "timerroot";
+    static final String NAME = "chilletlab";
+    private static final String PREFS = "adb_key";
+    private static final String KEY_PRIVATE = "private_key";
 
     private static final int WORDS = 64;          // 2048-bit modulus / 32-bit words
     private static final int MOD_BYTES = WORDS * 4;
@@ -35,6 +42,30 @@ final class AdbKey {
         return generator.generateKeyPair();
     }
 
+    /**
+     * This app's ADB key, generated on first use and kept in its private
+     * preferences so the same identity is offered on every connection.
+     */
+    static synchronized KeyPair keyPair(Context context) throws GeneralSecurityException {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String stored = prefs.getString(KEY_PRIVATE, "");
+        if (stored != null && !stored.isEmpty()) {
+            try {
+                PrivateKey key = decodePrivate(stored);
+                RSAPublicKey publicKey = (RSAPublicKey) KeyFactory.getInstance("RSA")
+                        .generatePublic(new RSAPublicKeySpec(
+                                ((RSAPrivateCrtKey) key).getModulus(),
+                                ((RSAPrivateCrtKey) key).getPublicExponent()));
+                return new KeyPair(publicKey, key);
+            } catch (Exception ignored) {
+                // Regenerate a key that cannot be parsed.
+            }
+        }
+        KeyPair generated = generate();
+        prefs.edit().putString(KEY_PRIVATE, encodePrivate(generated.getPrivate())).apply();
+        return generated;
+    }
+
     static String encodePrivate(PrivateKey key) {
         return Base64.getEncoder().encodeToString(key.getEncoded());
     }
@@ -44,7 +75,7 @@ final class AdbKey {
         return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(der));
     }
 
-    /** base64(blob) + " timerroot", without the trailing newline. */
+    /** base64(blob) + " chilletlab", without the trailing newline. */
     static String publicKeyLine(RSAPublicKey key) {
         return Base64.getEncoder().encodeToString(publicKeyBlob(key)) + " " + NAME;
     }
