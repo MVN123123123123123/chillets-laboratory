@@ -12,6 +12,8 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.text.InputType;
+import android.graphics.Insets;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -25,6 +27,9 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -170,8 +175,24 @@ public class MainActivity extends Activity {
         final FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(cSurface);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            v.setPadding(0, insets.getSystemWindowInsetTop(), 0,
-                    insets.getSystemWindowInsetBottom());
+            /*
+             * getSystemWindowInsetBottom() counts the keyboard as well, so
+             * padding the root with it lifted the tab bar into the middle of
+             * the screen and left a dead band under it. Only the bars are
+             * padded; the keyboard hides the tab bar and shortens the page
+             * instead, so the form keeps its room.
+             */
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+            int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            boolean typing = keyboard > 0;
+            v.setPadding(bars.left, bars.top, bars.right, typing ? 0 : bars.bottom);
+            if (nav != null) {
+                nav.setVisibility(typing ? View.GONE : View.VISIBLE);
+            }
+            applyPageMargins(typing ? keyboard : dp(TAB_BAR_HEIGHT));
+            if (typing) {
+                bringFocusIntoView();
+            }
             return insets;
         });
 
@@ -986,6 +1007,14 @@ public class MainActivity extends Activity {
         url.setHintTextColor(cOnSurfaceVariant);
         url.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        url.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        url.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId != EditorInfo.IME_ACTION_DONE) {
+                return false;
+            }
+            hideKeyboard(v);
+            return true;
+        });
         GradientDrawable field = new GradientDrawable();
         field.setColor(cSurfaceContainerHighest);
         field.setCornerRadius(dp(14));
@@ -1175,6 +1204,42 @@ public class MainActivity extends Activity {
         header.addView(spacer(6));
         header.addView(sub);
         return header;
+    }
+
+    /** Keeps the pages clear of whatever sits at the bottom: tabs or keyboard. */
+    private void applyPageMargins(int bottomPx) {
+        for (LinearLayout page : new LinearLayout[]{homePage, logPage, settingsPage}) {
+            if (page == null) {
+                continue;
+            }
+            ViewGroup.LayoutParams params = page.getLayoutParams();
+            if (params instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams fill = (FrameLayout.LayoutParams) params;
+                if (fill.bottomMargin != bottomPx) {
+                    fill.bottomMargin = bottomPx;
+                    page.setLayoutParams(fill);
+                }
+            }
+        }
+    }
+
+    /** Scrolls the field being typed in above the keyboard. */
+    private void bringFocusIntoView() {
+        View focused = getCurrentFocus();
+        if (focused == null) {
+            return;
+        }
+        focused.post(() -> focused.requestRectangleOnScreen(
+                new Rect(0, 0, focused.getWidth(), focused.getHeight() + dp(24)), false));
+    }
+
+    private void hideKeyboard(View view) {
+        InputMethodManager manager =
+                (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (manager != null) {
+            manager.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        }
+        view.clearFocus();
     }
 
     private View spacer(int height) {
