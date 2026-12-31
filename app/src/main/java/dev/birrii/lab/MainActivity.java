@@ -123,6 +123,8 @@ public class MainActivity extends Activity {
     private TextView aboutAppId;
     private TextView aboutKey;
     private TextView aboutShizuku;
+    private MaterialButton runButton;
+    private MaterialButton connectButton;
     private EditText releaseVersion;
     private MaterialButton releasePrepare;
     private TextView releaseStatus;
@@ -667,6 +669,7 @@ public class MainActivity extends Activity {
         }
         styleStatus(cOnSurface, cOnSurfaceVariant);
         styleBadge("?", cOnSurfaceVariant, cSurfaceContainerHighest);
+        refreshActions();
         refreshPayloadUi();
     }
 
@@ -729,7 +732,11 @@ public class MainActivity extends Activity {
         body.addView(statusCard);
 
         body.addView(spacer(16));
-        body.addView(primaryButton("Connect Shizuku", v -> showShizuku()));
+        runButton = primaryButton("Run Exploit", v -> runExploit());
+        body.addView(runButton);
+        body.addView(spacer(10));
+        connectButton = tonalButton("Connect Shizuku", v -> showShizuku());
+        body.addView(connectButton);
 
         addSection(body, "Device");
         LinearLayout device = card();
@@ -976,6 +983,31 @@ public class MainActivity extends Activity {
         addLog("ADB key reset");
         refreshSettingsInfo();
         toast("New ADB key generated");
+    }
+
+    /**
+     * The run itself is not wired yet; the button exists so the screen has its
+     * shape and so the state rules below are visible.
+     */
+    private void runExploit() {
+        addLog("run exploit: not wired yet");
+        toast("Run Exploit is not wired yet");
+    }
+
+    /**
+     * Connect is only useful while the service is not bound, and the run is
+     * only possible once it is. Disabled buttons are dimmed by hand because
+     * their colors are single-state lists, which the theme cannot grey out.
+     */
+    private void refreshActions() {
+        if (connectButton == null) {
+            return;
+        }
+        boolean connected = bound;
+        connectButton.setEnabled(!connected);
+        connectButton.setAlpha(connected ? 0.38f : 1f);
+        runButton.setEnabled(connected);
+        runButton.setAlpha(connected ? 1f : 0.38f);
     }
 
     /** One download block: the information, the link field, Prepare, the state. */
@@ -1323,6 +1355,16 @@ public class MainActivity extends Activity {
         button.setTextColor(cOnPrimary);
         button.setRippleColor(ColorStateList.valueOf(
                 (cOnPrimary & 0x00FFFFFF) | 0x33000000));
+        return decorate(button, 56, click);
+    }
+
+    private MaterialButton tonalButton(String text, View.OnClickListener click) {
+        MaterialButton button = styledButton(R.style.AppTheme_TonalButton);
+        button.setText(text);
+        button.setBackgroundTintList(ColorStateList.valueOf(cSecondaryContainer));
+        button.setTextColor(cOnSecondaryContainer);
+        button.setRippleColor(ColorStateList.valueOf(
+                (cOnSecondaryContainer & 0x00FFFFFF) | 0x33000000));
         return decorate(button, 56, click);
     }
 

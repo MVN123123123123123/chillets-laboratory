@@ -27,12 +27,16 @@ String info();                // uid, kernel, pagesize, selinux, seccomp
 
 ## Screens
 
-**Home** — status card, one action, then the facts:
+**Home** — status card, two actions, then the facts:
 
 | Card | Meaning |
 |---|---|
 | Not connected | Shizuku is not running, or access has not been granted |
 | Ready | Shizuku connected and the user service bound |
+
+**Run Exploit** is the placeholder for the workflow and stays dimmed until the
+user service is bound; **Connect Shizuku** is the reverse - it dims once the
+service is bound, because there is nothing left for it to do.
 
 Device rows: model, device, Android release, ABI, page size.
 Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.
