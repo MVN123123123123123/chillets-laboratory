@@ -66,6 +66,18 @@ final class AdbKey {
         return generated;
     }
 
+    /** True once a key has been generated and kept in preferences. */
+    static boolean stored(Context context) {
+        String stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_PRIVATE, "");
+        return stored != null && !stored.isEmpty();
+    }
+
+    /** Drops the stored key so the next connection offers a new identity. */
+    static synchronized void reset(Context context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+    }
+
     static String encodePrivate(PrivateKey key) {
         return Base64.getEncoder().encodeToString(key.getEncoded());
     }

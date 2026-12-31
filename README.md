@@ -39,6 +39,18 @@ Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.
 
 **Log** — app and shell-service activity, with Copy and Clear.
 
+**Settings** — what the app remembers between launches:
+
+| Setting | Default | Effect |
+|---|---|---|
+| Connect on launch | on | Bind the user service when the screen opens, when Shizuku is running and access is granted. The Connect button always connects, whatever this says |
+| Log service round trips | off | Write every `info()` call, and how long it took, to the log |
+
+Under it, **Reset ADB key** replaces the RSA key offered on the localhost ADB
+channel; the device then has to authorize the new key before Shizuku can be
+started over ADB. The About rows show version, app id, whether a key is stored,
+and the current Shizuku state.
+
 ## Requirements
 
 - Android 12 or newer (`minSdk 30`).

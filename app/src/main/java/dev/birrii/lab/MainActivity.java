@@ -7,6 +7,8 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -16,6 +18,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -30,6 +33,7 @@ import android.widget.Toast;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -64,6 +68,10 @@ public class MainActivity extends Activity {
 
     private static final int TAB_BAR_HEIGHT = 80;
 
+    private static final String PREFS = "settings";
+    private static final String KEY_CONNECT_ON_LAUNCH = "connect_on_launch";
+    private static final String KEY_LOG_ROUND_TRIPS = "log_round_trips";
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
@@ -77,6 +85,9 @@ public class MainActivity extends Activity {
     private boolean askPermissionOnBind;
     /** The binder kick was already tried for this start attempt. */
     private boolean binderKicked;
+
+    /** Set by the Connect button: a manual connect ignores the launch switch. */
+    private boolean manualConnect;
     /*
      * MaterialAlertDialogBuilder builds the appcompat AlertDialog, not the
      * framework one, so the field is typed as the appcompat class.
@@ -100,6 +111,11 @@ public class MainActivity extends Activity {
     private ScrollView logScroll;
     private LinearLayout homePage;
     private LinearLayout logPage;
+    private LinearLayout settingsPage;
+    private TextView aboutVersion;
+    private TextView aboutAppId;
+    private TextView aboutKey;
+    private TextView aboutShizuku;
     private BottomNavigationView nav;
     private boolean inShowTab;
 
@@ -157,12 +173,15 @@ public class MainActivity extends Activity {
         homePage = buildHome();
         logPage = buildLog();
         logPage.setVisibility(View.GONE);
+        settingsPage = buildSettings();
+        settingsPage.setVisibility(View.GONE);
 
         FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         fill.bottomMargin = dp(TAB_BAR_HEIGHT);
         root.addView(homePage, fill);
         root.addView(logPage, fill);
+        root.addView(settingsPage, fill);
 
         FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -174,7 +193,8 @@ public class MainActivity extends Activity {
         showTab(0);
         refreshDetails();
         addLog("ready");
-        if (safePing() && safePermission() == 0 && !binding && !bound) {
+        if (setting(KEY_CONNECT_ON_LAUNCH, true)
+                && safePing() && safePermission() == 0 && !binding && !bound) {
             /* The sticky binder listener has already connected us if the
              * binder was there at attach time; bindService() twice would leave
              * two connections for one service. */
@@ -200,6 +220,10 @@ public class MainActivity extends Activity {
     }
 
     private void bindIfReady() {
+        if (!manualConnect && !setting(KEY_CONNECT_ON_LAUNCH, true)) {
+            addLog("auto-connect off: press Connect Shizuku");
+            return;
+        }
         if (!safePing() || safePermission() != 0) {
             return;
         }
@@ -259,6 +283,7 @@ public class MainActivity extends Activity {
      * needs the one before it.
      */
     private void showShizuku() {
+        manualConnect = true;
         if (shizukuStarting) {
             toast("Starting Shizuku...");
             return;
@@ -549,9 +574,15 @@ public class MainActivity extends Activity {
             return;
         }
         new Thread(() -> {
+            long started = SystemClock.elapsedRealtime();
             try {
-                parseInfo(service.info());
+                String info = service.info();
+                parseInfo(info);
                 ui.post(this::applyDetails);
+                if (setting(KEY_LOG_ROUND_TRIPS, false)) {
+                    addLog("info (" + (SystemClock.elapsedRealtime() - started) + " ms): "
+                            + info.replace('\n', ' '));
+                }
             } catch (Throwable t) {
                 Log.i(TAG, "info failed: " + t);
             }
@@ -751,10 +782,164 @@ public class MainActivity extends Activity {
         return page;
     }
 
+    private LinearLayout buildSettings() {
+        LinearLayout page = page();
+        LinearLayout body = scrollBody(page);
+        body.addView(brandHeader("What the app remembers between launches"));
+
+        addSection(body, "Connection");
+        LinearLayout connection = card();
+        addSwitch(connection, "Connect on launch",
+                "Bind the user service when the screen opens, if Shizuku is running"
+                        + " and access has been granted.",
+                KEY_CONNECT_ON_LAUNCH, true);
+        addDivider(connection);
+        addSwitch(connection, "Log service round trips",
+                "Write every info() call, and how long it took, to the log.",
+                KEY_LOG_ROUND_TRIPS, false);
+        body.addView(connection);
+
+        addSection(body, "ADB key");
+        LinearLayout keys = card();
+        TextView note = new TextView(this);
+        note.setText("The RSA key offered on this app's own localhost ADB channel."
+                + " Resetting it replaces the identity the device authorized, so the"
+                + " next start asks for authorization again.");
+        note.setTextColor(cOnSurfaceVariant);
+        note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        note.setLineSpacing(dp(3), 1f);
+        note.setPadding(dp(16), dp(16), dp(16), dp(12));
+        keys.addView(note);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setPadding(dp(16), 0, dp(16), dp(16));
+        actions.addView(compactButton("Reset ADB key", v -> confirmResetKey()),
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        keys.addView(actions);
+        body.addView(keys);
+
+        addSection(body, "About");
+        LinearLayout about = card();
+        aboutVersion = addRow(about, "VERSION", "-", true);
+        aboutAppId = addRow(about, "APP ID", "-", true);
+        aboutKey = addRow(about, "ADB KEY", "-", true);
+        aboutShizuku = addRow(about, "SHIZUKU", "-", false);
+        body.addView(about);
+
+        body.addView(spacer(24));
+        body.addView(hintCard("Settings apply at once and survive restarts. The"
+                + " launch switch only skips the automatic bind; the Connect button"
+                + " always connects."));
+        return page;
+    }
+
+    private SharedPreferences settings() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE);
+    }
+
+    private boolean setting(String key, boolean fallback) {
+        return settings().getBoolean(key, fallback);
+    }
+
+    private void addSwitch(LinearLayout parent, String label, String description,
+                           String key, boolean fallback) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(12), dp(12));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText(label);
+        title.setTextColor(cOnSurface);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        TextView sub = new TextView(this);
+        sub.setText(description);
+        sub.setTextColor(cOnSurfaceVariant);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        sub.setLineSpacing(dp(2), 1f);
+        texts.addView(title);
+        texts.addView(spacer(2));
+        texts.addView(sub);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        MaterialSwitch toggle = new MaterialSwitch(this);
+        toggle.setChecked(setting(key, fallback));
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            settings().edit().putBoolean(key, checked).apply();
+            addLog("setting " + key + " = " + checked);
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.leftMargin = dp(12);
+        row.addView(toggle, params);
+        parent.addView(row);
+    }
+
+    private void addDivider(LinearLayout parent) {
+        View line = new View(this);
+        line.setBackgroundColor(cOutlineVariant);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        params.leftMargin = dp(16);
+        params.rightMargin = dp(16);
+        parent.addView(line, params);
+    }
+
+    private void refreshSettingsInfo() {
+        if (aboutVersion == null) {
+            return;
+        }
+        String version = "-";
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            version = info.versionName + " (" + info.getLongVersionCode() + ")";
+        } catch (Throwable t) {
+            Log.i(TAG, "version lookup failed: " + t);
+        }
+        aboutVersion.setText(version);
+        aboutAppId.setText(getPackageName());
+        aboutKey.setText(AdbKey.stored(this) ? "stored" : "not generated");
+        if (!safePing()) {
+            aboutShizuku.setText("not running");
+        } else {
+            aboutShizuku.setText(safePermission() == 0 ? "running, access granted"
+                    : "running, no access");
+        }
+    }
+
+    private void confirmResetKey() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Reset the ADB key?")
+                .setMessage("The stored RSA key is replaced. The device has to"
+                        + " authorize the new one before Shizuku can be started over ADB.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Reset", (dialog, which) -> resetKey())
+                .show();
+    }
+
+    private void resetKey() {
+        AdbKey.reset(this);
+        try {
+            AdbKey.keyPair(this);
+        } catch (Throwable t) {
+            addLog("key reset failed: " + t);
+            toast("Could not generate a key: " + t);
+            return;
+        }
+        addLog("ADB key reset");
+        refreshSettingsInfo();
+        toast("New ADB key generated");
+    }
+
     private BottomNavigationView buildBottomNav() {
         BottomNavigationView bar = new BottomNavigationView(this);
         bar.getMenu().add(0, 1, 0, "Home").setIcon(R.drawable.ic_home);
         bar.getMenu().add(0, 2, 0, "Log").setIcon(R.drawable.ic_log);
+        bar.getMenu().add(0, 3, 0, "Settings").setIcon(R.drawable.ic_settings);
         bar.setOnItemSelectedListener(item -> {
             showTab((int) item.getItemId() - 1);
             return true;
@@ -779,6 +964,10 @@ public class MainActivity extends Activity {
         inShowTab = true;
         homePage.setVisibility(index == 0 ? View.VISIBLE : View.GONE);
         logPage.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
+        settingsPage.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
+        if (index == 2) {
+            refreshSettingsInfo();
+        }
         try {
             if (nav != null && nav.getSelectedItemId() != index + 1) {
                 nav.setSelectedItemId(index + 1);
@@ -1050,6 +1239,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshDetails();
+        refreshSettingsInfo();
     }
 
     private void addLog(String text) {
