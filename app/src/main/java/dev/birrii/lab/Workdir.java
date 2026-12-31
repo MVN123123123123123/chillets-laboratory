@@ -36,6 +36,13 @@ final class Workdir {
     static final String MODE = "real_cred";
     static final String MANAGER = "com.sukisu.nova";
 
+    /**
+     * The whole workflow depends on this: the service Shizuku starts runs as
+     * the shell user, the files are chmod 700 owned by it, and the exploit only
+     * means anything from that identity.
+     */
+    static final int SHELL_UID = 2000;
+
     private Workdir() {
     }
 
@@ -111,6 +118,11 @@ final class Workdir {
         } catch (IOException | RemoteException e) {
             return "install failed: " + e.getMessage();
         }
+    }
+
+    /** "2000" from `id -u`, whatever the trailing newline looks like. */
+    static boolean isShell(String uidOutput) {
+        return uidOutput != null && uidOutput.trim().equals(String.valueOf(SHELL_UID));
     }
 
     /** The invocation, with the status echoed so the app can read how it ended. */

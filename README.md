@@ -38,7 +38,11 @@ String info();                // uid, kernel, pagesize, selinux, seccomp
 is the reverse - it dims once the service is bound, because there is nothing
 left for it to do.
 
-A run works from the shell-side copy of the pair, `/data/local/tmp/cve99491`:
+A run works from the shell-side copy of the pair, `/data/local/tmp/cve99491`,
+and always as the shell user: the service asks `id -u` first and refuses to go
+on unless it answers 2000. The chain is fixed anyway - Shizuku starts the
+service as uid 2000, the files are 0700 and owned by it - but a run under the
+wrong identity would look exactly like an exploit that failed.
 
 - the files are pushed there only when the sha256 of what already sits there no
   longer matches `files/payload.sha256`, so every run after the first moves

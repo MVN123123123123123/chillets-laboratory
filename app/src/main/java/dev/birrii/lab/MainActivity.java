@@ -1040,10 +1040,14 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             String failure = null;
             try {
-                if (Workdir.current(this, service)) {
-                    addLog("run: " + Workdir.PATH + " already holds the pair");
+                String uid = service.run("id -u").trim();
+                if (!Workdir.isShell(uid)) {
+                    failure = "the user service runs as uid " + uid
+                            + ", not shell: the exploit would not mean anything";
+                } else if (Workdir.current(this, service)) {
+                    addLog("run: uid " + uid + ", " + Workdir.PATH + " already holds the pair");
                 } else {
-                    addLog("run: copying the pair into " + Workdir.PATH);
+                    addLog("run: uid " + uid + ", copying the pair into " + Workdir.PATH);
                     failure = Workdir.copy(this, service);
                     if (failure == null && !Workdir.current(this, service)) {
                         failure = "the copy does not match the stored hashes";
