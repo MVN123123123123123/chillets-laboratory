@@ -1,10 +1,16 @@
 package dev.birrii.lab;
 
+import android.os.ParcelFileDescriptor;
+import android.os.RemoteException;
+import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.util.concurrent.TimeUnit;
 
@@ -34,6 +40,42 @@ public class UserService extends IUserService.Stub {
             return "";
         }
         return exec(command, RUN_TIMEOUT_MS);
+    }
+
+    @Override
+    public ParcelFileDescriptor openWrite(String path) throws RemoteException {
+        File file = new File(path);
+        File parent = file.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new RemoteException("could not create " + parent);
+        }
+        try {
+            return ParcelFileDescriptor.open(file,
+                    ParcelFileDescriptor.MODE_CREATE
+                            | ParcelFileDescriptor.MODE_WRITE_ONLY
+                            | ParcelFileDescriptor.MODE_TRUNCATE);
+        } catch (FileNotFoundException e) {
+            throw new RemoteException("could not open " + path + ": " + e);
+        }
+    }
+
+    @Override
+    public String install(String tempPath, String targetPath) throws RemoteException {
+        File temp = new File(tempPath);
+        File target = new File(targetPath);
+        try {
+            Os.chmod(temp.getAbsolutePath(), 0700);
+        } catch (ErrnoException e) {
+            throw new RemoteException("chmod failed on " + tempPath + ": " + e);
+        }
+        if (!temp.renameTo(target)) {
+            throw new RemoteException("could not move " + tempPath + " to " + targetPath);
+        }
+        try {
+            return PayloadStore.sha256(target);
+        } catch (IOException e) {
+            throw new RemoteException("could not hash " + targetPath + ": " + e);
+        }
     }
 
     @Override

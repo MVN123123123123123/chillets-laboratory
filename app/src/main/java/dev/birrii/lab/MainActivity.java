@@ -586,7 +586,7 @@ public class MainActivity extends Activity {
                 .daemon(false)
                 .processNameSuffix("shell")
                 .debuggable(false)
-                .version(1);
+                .version(2);
     }
 
     // --------------------------------------------------------------- state
@@ -656,19 +656,19 @@ public class MainActivity extends Activity {
             statusSubtitle.setText("Shizuku connected · user service bound");
             styleStatus(cOnSurface, cOnSurfaceVariant);
             styleBadge("\u2713", cOnPrimary, cPrimary);
-            return;
-        }
-        boolean shizuku = safePing();
-        statusTitle.setText("Not connected");
-        if (shizuku) {
-            statusSubtitle.setText(safePermission() == 0
-                    ? "Shizuku is running · connecting..."
-                    : "Shizuku is running · grant permission");
         } else {
-            statusSubtitle.setText("Start Shizuku first");
+            boolean shizuku = safePing();
+            statusTitle.setText("Not connected");
+            if (shizuku) {
+                statusSubtitle.setText(safePermission() == 0
+                        ? "Shizuku is running · connecting..."
+                        : "Shizuku is running · grant permission");
+            } else {
+                statusSubtitle.setText("Start Shizuku first");
+            }
+            styleStatus(cOnSurface, cOnSurfaceVariant);
+            styleBadge("?", cOnSurfaceVariant, cSurfaceContainerHighest);
         }
-        styleStatus(cOnSurface, cOnSurfaceVariant);
-        styleBadge("?", cOnSurfaceVariant, cSurfaceContainerHighest);
         refreshActions();
         refreshPayloadUi();
     }
