@@ -1,0 +1,35 @@
+name: sign-test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Throwaway key
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.keystore" -storepass testpass -keypass testpass -alias test -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Throwaway"
+          {
+            echo "RELEASE_KEYSTORE=$RUNNER_TEMP/test.keystore"
+            echo "RELEASE_KEYSTORE_PASSWORD=testpass"
+            echo "RELEASE_KEY_ALIAS=test"
+            echo "RELEASE_KEY_PASSWORD=testpass"
+          } >> "$GITHUB_ENV"
+      - name: Assemble release
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Verify
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk)
+          echo "built: $apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk"

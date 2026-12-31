@@ -2,6 +2,15 @@ plugins {
     id 'com.android.application'
 }
 
+// Signing keys come from the environment, never from the repository: CI decodes
+// them from secrets, a local build can export the same four variables. With no
+// key the release build stays unsigned and still assembles.
+def signingStore = System.getenv('RELEASE_KEYSTORE')
+def signingStorePassword = System.getenv('RELEASE_KEYSTORE_PASSWORD')
+def signingAlias = System.getenv('RELEASE_KEY_ALIAS')
+def signingKeyPassword = System.getenv('RELEASE_KEY_PASSWORD')
+def signingReady = signingStore != null && file(signingStore).isFile()
+
 android {
     namespace 'dev.birrii.lab'
     compileSdk 36
@@ -18,10 +27,24 @@ android {
         aidl true
     }
 
+    signingConfigs {
+        if (signingReady) {
+            release {
+                storeFile file(signingStore)
+                storePassword signingStorePassword
+                keyAlias signingAlias
+                keyPassword signingKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (signingReady) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
