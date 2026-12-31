@@ -89,8 +89,6 @@ public class MainActivity extends Activity {
     private boolean bound;
     /** A bindUserService call is in flight, its callback has not landed yet. */
     private boolean binding;
-    /** One automatic restart is allowed before the stale service is reported. */
-    private boolean serviceRestarted;
     /** True while a Shizuku start attempt owns the button. */
     private boolean shizukuStarting;
     /** The next binder arrival should raise the permission dialog. */
@@ -145,45 +143,66 @@ public class MainActivity extends Activity {
     private String pageSize = "-";
     private String shellUid = "-";
 
-    private final ServiceConnection connection = new ServiceConnection() {
-        @Override
-        public void onServiceConnected(ComponentName name, IBinder binder) {
-            IUserService connected = IUserService.Stub.asInterface(binder);
-            addLog("user service connected, checking its version");
-            new Thread(() -> {
-                int remote;
-                try {
-                    remote = connected.version();
-                } catch (Throwable t) {
-                    remote = -1;
-                }
-                final int version = remote;
-                if (version != IUserService.VERSION) {
-                    ui.post(() -> replaceStaleService(version));
+    private ServiceConnection connection;
+    /** Only the newest bind may change the state: older ones still get callbacks. */
+    private int bindGeneration;
+    /** What the connected process was built with, -1 when it would not say. */
+    private int serviceVersion = -1;
+
+    private ServiceConnection newConnection(int generation) {
+        return new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder binder) {
+                if (generation != bindGeneration) {
+                    addLog("ignoring a callback from an older bind");
                     return;
                 }
-                ui.post(() -> {
-                    service = connected;
-                    bound = true;
-                    binding = false;
-                    serviceRestarted = false;
-                    addLog("user service ready, version " + version);
-                    refreshDetails();
-                    refreshActions();
-                    refreshPayloadUi();
-                });
-            }).start();
-        }
+                checkVersion(IUserService.Stub.asInterface(binder));
+            }
 
-        @Override
-        public void onServiceDisconnected(ComponentName name) {
-            service = null;
-            bound = false;
-            binding = false;
-            addLog("user service disconnected");
-            ui.post(MainActivity.this::refreshDetails);
-        }
-    };
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                if (generation != bindGeneration) {
+                    return;
+                }
+                service = null;
+                serviceVersion = -1;
+                bound = false;
+                binding = false;
+                addLog("user service disconnected");
+                ui.post(MainActivity.this::refreshDetails);
+            }
+        };
+    }
+
+    private void checkVersion(IUserService connected) {
+        addLog("user service connected, checking its version");
+        new Thread(() -> {
+            int remote;
+            try {
+                remote = connected.version();
+            } catch (Throwable t) {
+                remote = -1;
+            }
+            final int version = remote;
+            ui.post(() -> {
+                service = connected;
+                serviceVersion = version;
+                bound = true;
+                binding = false;
+                if (version == IUserService.VERSION) {
+                    addLog("user service ready, version " + version);
+                } else {
+                    addLog("user service version " + version + ", expected "
+                            + IUserService.VERSION + ": this process is not the current build");
+                    addLog("run stays disabled until a connect reaches a matching service");
+                }
+                refreshDetails();
+                refreshActions();
+                refreshPayloadUi();
+            });
+        }).start();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -595,39 +614,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    /**
-     * A process started by an older build answers the wrong version, and every
-     * method added since then returns null instead of failing, which surfaces
-     * later as a null pointer far from the cause. Shizuku is asked to kill it,
-     * then bound again once.
-     */
-    private void replaceStaleService(int version) {
-        service = null;
-        bound = false;
-        binding = false;
-        addLog("user service version " + (version < 0 ? "unknown" : String.valueOf(version))
-                + ", expected " + IUserService.VERSION);
-        refreshDetails();
-        if (serviceRestarted) {
-            addLog("the restart did not help: stop Shizuku or reboot, then connect again");
-            toast("User service is stale: restart Shizuku");
-            return;
-        }
-        serviceRestarted = true;
-        try {
-            Shizuku.unbindUserService(serviceArgs(), connection, true);
-            addLog("stale user service killed");
-        } catch (Throwable t) {
-            addLog("could not kill the stale service: " + t);
-        }
-        ui.postDelayed(this::bindService, 500);
-    }
-
     private void bindService() {
         try {
             binding = true;
+            connection = newConnection(++bindGeneration);
             Shizuku.bindUserService(serviceArgs(), connection);
-            addLog("binding user service...");
+            addLog("binding user service, tag v" + IUserService.VERSION);
         } catch (Throwable t) {
             binding = false;
             addLog("bind failed: " + t);
@@ -635,14 +627,22 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Bump the version on every AIDL change: Shizuku replaces a cached service. */
+    /**
+     * The tag and the process name carry the AIDL version, and both are what
+     * make a stale process impossible: Shizuku keys its records by
+     * package + tag, so a new version means a new record, a new process and a
+     * dex from the build that is actually installed. Bumping only the version
+     * asks Shizuku to replace the record, which leaves the old binder able to
+     * deliver its callbacks afterwards.
+     */
     private Shizuku.UserServiceArgs serviceArgs() {
         return new Shizuku.UserServiceArgs(
                 new ComponentName(getPackageName(), UserService.class.getName()))
                 .daemon(false)
-                .processNameSuffix("shell")
+                .processNameSuffix("shell" + IUserService.VERSION)
+                .tag("v" + IUserService.VERSION)
                 .debuggable(false)
-                .version(3);
+                .version(IUserService.VERSION);
     }
 
     // --------------------------------------------------------------- state
@@ -1184,15 +1184,21 @@ public class MainActivity extends Activity {
             return;
         }
         boolean connected = bound;
-        connectButton.setEnabled(!connected);
-        connectButton.setAlpha(connected ? 0.38f : 1f);
-        runButton.setEnabled(connected);
-        runButton.setAlpha(connected ? 1f : 0.38f);
+        boolean runnable = connected && serviceVersion == IUserService.VERSION;
+        connectButton.setEnabled(!runnable);
+        connectButton.setAlpha(runnable ? 0.38f : 1f);
+        runButton.setEnabled(runnable);
+        runButton.setAlpha(runnable ? 1f : 0.38f);
         if (exploitState != null) {
             long at = settings().getLong(KEY_EXPLOIT_RAN_AT, 0L);
-            exploitState.setText(setting(KEY_EXPLOIT_RAN, false) && at > 0
-                    ? "Exploit ran \u00b7 " + clock.format(new Date(at))
-                    : "Exploit has not run yet");
+            if (connected && !runnable) {
+                exploitState.setText("Service is from another build (version "
+                        + serviceVersion + ") \u00b7 press Connect again");
+            } else {
+                exploitState.setText(setting(KEY_EXPLOIT_RAN, false) && at > 0
+                        ? "Exploit ran \u00b7 " + clock.format(new Date(at))
+                        : "Exploit has not run yet");
+            }
         }
     }
 

@@ -38,11 +38,16 @@ String info();                // uid, kernel, pagesize, selinux, seccomp
 is the reverse - it dims once the service is bound, because there is nothing
 left for it to do.
 
-The user service carries an AIDL version. A process started by an older build
-survives an app update, answers 0 to `version()` and null to every method added
-since - a null that would surface much later, as a crash in the middle of a
-copy. The app checks the version on every connect and, when it is wrong, asks
-Shizuku to kill the process and binds again once.
+The user service carries an AIDL version, and that version is part of both its
+`tag` and its process name. Shizuku keys its records by package and tag, so a
+build with a different version gets a record of its own, a process of its own,
+and code from the APK that is actually installed. Bumping only `.version()`
+would ask Shizuku to replace the record instead, and the old binder can still
+deliver its callbacks afterwards - Shizuku's own source warns about exactly
+that, and a connect can then land on the previous build's process, which
+answers `null` to every method it does not know. The version is also checked
+after connecting: a mismatch keeps Run disabled and says which version
+answered, rather than crashing in the middle of a copy.
 
 A run works from the shell-side copy of the pair, `/data/local/tmp/cve99491`,
 and always as the shell user: the service asks `id -u` first and refuses to go
