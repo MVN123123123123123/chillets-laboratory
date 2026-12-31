@@ -3,14 +3,18 @@ package dev.birrii.lab;
 import android.content.Context;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -89,6 +93,61 @@ final class PayloadStore {
         return new File(dir(context), PROFILE);
     }
 
+    /**
+     * Hashes of the pair on disk, one "<sha256> <name>" line each, the same
+     * shape sha256sum prints. A run copies the pair to /data/local/tmp/cve99491
+     * and compares against this, so a pair left over from an older release is
+     * not run by mistake.
+     */
+    static File hashes(Context context) {
+        return new File(context.getFilesDir(), "payload.sha256");
+    }
+
+    static String storedHash(Context context, String name) {
+        File file = hashes(context);
+        if (!file.isFile()) {
+            return null;
+        }
+        try {
+            for (String line : Files.readAllLines(file.toPath(), StandardCharsets.UTF_8)) {
+                String[] parts = line.trim().split("\\s+", 2);
+                if (parts.length == 2 && parts[1].equals(name)) {
+                    return parts[0];
+                }
+            }
+        } catch (IOException ignored) {
+            return null;
+        }
+        return null;
+    }
+
+    static String sha256(File file) throws IOException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 is missing from this device", e);
+        }
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
+            }
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte b : digest.digest()) {
+            hex.append(String.format(Locale.US, "%02x", b));
+        }
+        return hex.toString();
+    }
+
+    private static void recordHashes(Context context) throws IOException {
+        String text = sha256(exploit(context)) + " " + EXPLOIT + "\n"
+                + sha256(profile(context)) + " " + PROFILE + "\n";
+        Files.write(hashes(context).toPath(), text.getBytes(StandardCharsets.UTF_8));
+    }
+
     /** Blocking: call from a worker thread. */
     static Result fetchRelease(Context context, String version) {
         return fetchRelease(context, RELEASE_BASE, version);
@@ -126,6 +185,7 @@ final class PayloadStore {
                     StandardCopyOption.REPLACE_EXISTING);
             Files.move(stagedProfile.toPath(), profile(context).toPath(),
                     StandardCopyOption.REPLACE_EXISTING);
+            recordHashes(context);
             purge(directory);
             return Result.success();
         } catch (IOException e) {

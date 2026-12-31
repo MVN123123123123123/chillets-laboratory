@@ -65,7 +65,12 @@ files/payload/
 ├── exploit        the release asset `exp`, renamed
 └── profile.json   always this name
 files/payload-backup/profile-YYYYmmdd-HHmmss.json
+files/payload.sha256
 ```
+
+The last file records one `<sha256> <name>` line per payload file, in the same
+shape `sha256sum` prints, so a run can tell whether the copy in
+`/data/local/tmp/cve99491` is still the pair the app downloaded.
 
 Both files come from one release and land together: they are staged in the
 cache directory first, so a release missing an asset, or a transfer that dies
