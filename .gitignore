@@ -14,5 +14,11 @@ local.properties
 .DS_Store
 
 
+# exploit source: it lives in the CVE-2026-99491 repository, not here, and a
+# working copy dropped in for reference must never be committed
+exp.c
+parked.h
+profile.h
+
 # agent workspace
 .openhands/
