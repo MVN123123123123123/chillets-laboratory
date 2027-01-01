@@ -183,8 +183,8 @@ keytool -genkeypair -keystore birrii.jks -storetype PKCS12 -alias birrii \
         -storepass 'change-me-123' -dname "CN=Birrii Lab, O=Birrii, C=VN"
 
 base64 -w0 birrii.jks > birrii.jks.b64        # macOS: base64 -i birrii.jks -o birrii.jks.b64
-gh secret set KEYSTORE_BASE64 -R birrii/chillets-laboratory < birrii.jks.b64
-gh secret set KEYSTORE_PASSWORD -R birrii/chillets-laboratory --body 'change-me-123'
+gh secret set KEYSTORE_BASE64 -R birrii/birri-lab < birrii.jks.b64
+gh secret set KEYSTORE_PASSWORD -R birrii/birri-lab --body 'change-me-123'
 ```
 
 Things that cost a build each when they are wrong:
