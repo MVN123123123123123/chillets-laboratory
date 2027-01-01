@@ -90,20 +90,21 @@ final class Workdir {
     }
 
     /** True when the directory already holds exactly the pair the app downloaded. */
-    static boolean current(Context context, IUserService service) throws RemoteException {
+    static boolean current(Context context, IUserService service, String tag)
+            throws RemoteException {
         String output = service.run("sha256sum " + EXPLOIT + " " + PROFILE + " 2>/dev/null");
         return matches(output,
-                PayloadStore.storedHash(context, PayloadStore.EXPLOIT),
-                PayloadStore.storedHash(context, PayloadStore.PROFILE));
+                PayloadStore.storedHash(context, tag, PayloadStore.EXPLOIT),
+                PayloadStore.storedHash(context, tag, PayloadStore.PROFILE));
     }
 
-    /** Copies both files through the service; returns null or what went wrong. */
-    static String copy(Context context, IUserService service) {
-        String error = push(service, PayloadStore.exploit(context), EXPLOIT);
+    /** Copies both files of one release through the service; null or what went wrong. */
+    static String copy(Context context, IUserService service, String tag) {
+        String error = push(service, PayloadStore.exploit(context, tag), EXPLOIT);
         if (error != null) {
             return PayloadStore.EXPLOIT + ": " + error;
         }
-        error = push(service, PayloadStore.profile(context), PROFILE);
+        error = push(service, PayloadStore.profile(context, tag), PROFILE);
         if (error != null) {
             return PayloadStore.PROFILE + ": " + error;
         }

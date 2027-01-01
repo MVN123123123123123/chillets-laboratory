@@ -139,38 +139,52 @@ Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.
 
 **Log** — app and shell-service activity, with Copy and Clear.
 
-**Exploit** — the payload a run needs, and where it runs from. Both cards
-stay disabled until the user service is bound, because the download is
-staged through it.
+**Exploit** — the payload a run needs, and where it runs from. Two cards: the
+release that is going to be prepared, and the repository the releases come from.
 
-**Download release** takes a version, not a link. The app fetches the two assets
-of that release itself:
+**Repository** names the source once, `https://github.com/birrii/CVE-2026-99491`,
+and offers **Fetch Releases**, which reads the release list from that
+repository's GitHub API, keeps the newest first and writes it to
+`files/releases.json`. The dropdown is filled from that file when the page
+opens, so the list survives a restart and the API is only asked when the button
+is pressed - an unauthenticated caller gets sixty requests an hour, and the list
+has to be right rather than live. The tag you pick is saved the moment you pick
+it, so returning to the page lands on the same release, and the row under the
+dropdown names it.
+
+**Prepare** is enabled by two things, and neither is about the download itself:
+a release chosen, because the tag is the directory name, and the user service
+bound, because the pair only leaves the app through it. A release the list
+already knows to be missing `exp` or `profile.json` is refused with the reason
+instead of a failed transfer.
+
+Prepare takes the tag and fetches the two assets of that release:
 
 ```
-https://github.com/birrii/CVE-2026-99491/releases/download/<version>/exp
-https://github.com/birrii/CVE-2026-99491/releases/download/<version>/profile.json
+https://github.com/birrii/CVE-2026-99491/releases/download/<tag>/exp
+https://github.com/birrii/CVE-2026-99491/releases/download/<tag>/profile.json
 ```
 
-and stores them here:
+One directory per release, so a version is cached rather than downloaded again:
 
 ```
 files/payload/
-├── exploit        the release asset `exp`, renamed
-└── profile.json   always this name
-files/payload-backup/profile-YYYYmmdd-HHmmss.json
-files/payload.sha256
+├── v1/
+│   ├── exploit          the release asset `exp`, renamed
+│   ├── profile.json     always this name
+│   └── payload.sha256   one `<sha256> <name>` line per file, as sha256sum prints
+└── v2/
+    └── ...
+files/releases.json      the release list, with when it was fetched
 ```
 
-The last file records one `<sha256> <name>` line per payload file, in the same
-shape `sha256sum` prints, so a run can tell whether the copy in
-`/data/local/tmp/cve99491` is still the pair the app downloaded.
+A tag whose pair is already on disk and still matches `payload.sha256` is not
+fetched at all: Prepare reports it as cached. Switching between two prepared
+releases costs nothing, and a run copies the pair of the chosen tag.
 
-Both files come from one release and land together: they are staged in the
-cache directory first, so a release missing an asset, or a transfer that dies
-halfway, leaves the pair already in place untouched. The payload directory
-holds exactly those two files - anything else that turns up in it is removed.
-A profile already in place is copied to the backup directory before the new one
-is moved in, so the previous profile is never lost.
+Both files of a release land together: they are staged in the cache directory
+first, so a release missing an asset, or a transfer that dies halfway, leaves
+the pair already in place untouched.
 
 Under them, **Clear Working Directory** removes the payload pair from
 `/data/local/tmp/cve99491`; the next run copies both files again, and the row says so

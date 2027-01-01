@@ -11,7 +11,6 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
-import android.text.InputType;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -28,12 +27,12 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
-import android.widget.EditText;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -43,7 +42,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 import rikka.shizuku.Shizuku;
@@ -79,6 +80,8 @@ public class MainActivity extends Activity {
     private static final String KEY_CONNECT_ON_LAUNCH = "connect_on_launch";
     private static final String KEY_LOG_ROUND_TRIPS = "log_round_trips";
     private static final String KEY_WORKDIR_CLEARED = "workdir_cleared";
+    /** The release tag the user picked, kept so the choice outlives the page. */
+    private static final String KEY_RELEASE = "release_tag";
     private static final String KEY_EXPLOIT_RAN = "exploit_ran";
     private static final String KEY_EXPLOIT_RAN_AT = "exploit_ran_at";
     private static final String KEY_EXPLOIT_SECONDS = "exploit_seconds";
@@ -137,9 +140,15 @@ public class MainActivity extends Activity {
     private TextView exploitState;
     private MaterialButton workdirClear;
     private TextView workdirStatus;
-    private EditText releaseVersion;
     private MaterialButton releasePrepare;
     private TextView releaseStatus;
+    private MaterialButton releaseFetch;
+    private Spinner releaseSpinner;
+    private TextView repoStatus;
+    /** The list the dropdown is built from: what the last fetch left on disk. */
+    private final List<ReleaseFeed.Entry> releases = new ArrayList<>();
+    /** Set while the dropdown is filled in, so filling it is not a user choice. */
+    private boolean spinnerSyncing;
     private BottomNavigationView nav;
     private boolean inShowTab;
 
@@ -265,6 +274,7 @@ public class MainActivity extends Activity {
                             .ThemeOverlay_Material3_DynamicColors_Dark, true);
         }
         initColors();
+        PayloadStore.dropLegacy(this);
         expireExploitState();
 
         final FrameLayout root = new FrameLayout(this);
@@ -1051,19 +1061,19 @@ public class MainActivity extends Activity {
         body.addView(brandHeader("The payload a run needs, and where it runs from"));
 
         addSection(body, "Release");
-        PayloadCard release = payloadCard(
-                "Both files come from one release. The version you type is the tag in "
-                        + PayloadStore.RELEASE_BASE + "<version>/ , where the assets are "
-                        + PayloadStore.ASSET_EXPLOIT + " and " + PayloadStore.ASSET_PROFILE
-                        + ". They land as " + PayloadStore.EXPLOIT + " and "
-                        + PayloadStore.PROFILE + " in " + PayloadStore.dir(this)
-                        + ", the only two files there. Either both arrive or neither does.",
-                "release version, e.g. v1",
+        PayloadCard release = prepareCard(
+                "Prepare fetches the release chosen below: its " + PayloadStore.ASSET_EXPLOIT
+                        + " and " + PayloadStore.ASSET_PROFILE + " land together in "
+                        + PayloadStore.root(this) + "/<tag>/ , one directory per release, so"
+                        + " a release already downloaded is never fetched twice and switching"
+                        + " between two costs nothing. Either both files arrive or neither does.",
                 v -> prepareRelease());
-        releaseVersion = release.url;
         releasePrepare = release.prepare;
         releaseStatus = release.status;
         body.addView(release.card);
+
+        addSection(body, "Repository");
+        body.addView(repositoryCard());
 
         addSection(body, "Working directory");
         LinearLayout workdir = card();
@@ -1095,9 +1105,12 @@ public class MainActivity extends Activity {
         body.addView(workdir);
 
         body.addView(spacer(24));
-        body.addView(hintCard("Prepare stays disabled until the user service is bound:"
-                + " the download is staged by it, so the two files are written by the"
-                + " same process that later runs them."));
+        body.addView(hintCard("Prepare needs two things: a release chosen in the dropdown,"
+                + " and the user service bound - the run copies the pair through it, so a"
+                + " payload prepared without it would have nowhere to go."));
+
+        releases.addAll(ReleaseFeed.cached(this));
+        bindReleases();
         return page;
     }
 
@@ -1264,8 +1277,13 @@ public class MainActivity extends Activity {
             toast("Connect Shizuku first");
             return;
         }
-        if (!PayloadStore.exploit(this).isFile() || !PayloadStore.profile(this).isFile()) {
-            toast("Download a release first");
+        String tag = selectedTag();
+        if (tag.isEmpty()) {
+            toast("Select a release on the Exploit tab first");
+            return;
+        }
+        if (!PayloadStore.exists(this, tag)) {
+            toast("Prepare " + tag + " first");
             return;
         }
         running = true;
@@ -1286,12 +1304,12 @@ public class MainActivity extends Activity {
                 if (!Workdir.isShell(uid)) {
                     failure = "the user service runs as uid " + uid
                             + ", not shell: the exploit would not mean anything";
-                } else if (Workdir.current(this, service)) {
-                    addLog("run: uid " + uid + ", " + Workdir.PATH + " already holds the pair");
+                } else if (Workdir.current(this, service, tag)) {
+                    addLog("run: uid " + uid + ", " + Workdir.PATH + " already holds " + tag);
                 } else {
-                    addLog("run: uid " + uid + ", copying the pair into " + Workdir.PATH);
-                    failure = Workdir.copy(this, service);
-                    if (failure == null && !Workdir.current(this, service)) {
+                    addLog("run: uid " + uid + ", copying " + tag + " into " + Workdir.PATH);
+                    failure = Workdir.copy(this, service, tag);
+                    if (failure == null && !Workdir.current(this, service, tag)) {
                         failure = "the copy does not match the stored hashes";
                     }
                     if (failure == null) {
@@ -1483,13 +1501,11 @@ public class MainActivity extends Activity {
     /** One download block: the information, the link field, Prepare, the state. */
     private static final class PayloadCard {
         LinearLayout card;
-        EditText url;
         MaterialButton prepare;
         TextView status;
     }
 
-    private PayloadCard payloadCard(String information, String hint,
-                                    View.OnClickListener click) {
+    private PayloadCard prepareCard(String information, View.OnClickListener click) {
         PayloadCard holder = new PayloadCard();
         LinearLayout card = card();
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -1500,29 +1516,6 @@ public class MainActivity extends Activity {
         info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         info.setLineSpacing(dp(3), 1f);
         card.addView(info);
-        card.addView(spacer(12));
-
-        EditText url = new EditText(this);
-        url.setHint(hint);
-        url.setSingleLine(true);
-        url.setTextColor(cOnSurface);
-        url.setHintTextColor(cOnSurfaceVariant);
-        url.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        url.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        url.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId != EditorInfo.IME_ACTION_DONE) {
-                return false;
-            }
-            hideKeyboard(v);
-            return true;
-        });
-        GradientDrawable field = new GradientDrawable();
-        field.setColor(cSurfaceContainerHighest);
-        field.setCornerRadius(dp(14));
-        url.setBackground(field);
-        url.setPadding(dp(14), dp(12), dp(14), dp(12));
-        card.addView(url);
 
         card.addView(spacer(12));
         MaterialButton prepare = compactButton("Prepare", click);
@@ -1532,39 +1525,232 @@ public class MainActivity extends Activity {
         TextView status = new TextView(this);
         status.setTextColor(cOnSurfaceVariant);
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        status.setLineSpacing(dp(2), 1f);
         card.addView(status);
 
         holder.card = card;
-        holder.url = url;
         holder.prepare = prepare;
         holder.status = status;
         return holder;
     }
 
+    /**
+     * The repository the releases come from, and the list itself. Fetch is the
+     * only thing here that touches the network, and what it returns is cached,
+     * so the page opens on the last known list instead of asking again.
+     */
+    private LinearLayout repositoryCard() {
+        LinearLayout card = card();
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+
+        TextView info = new TextView(this);
+        info.setText("The releases of this repository, newest first. Fetch reads them"
+                + " from its GitHub API and keeps the list on disk: the dropdown is filled"
+                + " from that cache when the page opens, so it survives a restart and the"
+                + " API is only asked when you press Fetch.");
+        info.setTextColor(cOnSurfaceVariant);
+        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        info.setLineSpacing(dp(3), 1f);
+        card.addView(info);
+        card.addView(spacer(12));
+
+        TextView url = new TextView(this);
+        url.setText(ReleaseFeed.REPO_URL);
+        url.setTextIsSelectable(true);
+        url.setTypeface(Typeface.MONOSPACE);
+        url.setTextColor(cOnSurface);
+        url.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        GradientDrawable field = new GradientDrawable();
+        field.setColor(cSurfaceContainerHighest);
+        field.setCornerRadius(dp(14));
+        url.setBackground(field);
+        url.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.addView(url);
+        card.addView(spacer(12));
+
+        releaseFetch = compactButton("Fetch Releases", v -> fetchReleases());
+        card.addView(releaseFetch);
+        card.addView(spacer(12));
+
+        releaseSpinner = new Spinner(this);
+        GradientDrawable spinnerField = new GradientDrawable();
+        spinnerField.setColor(cSurfaceContainerHighest);
+        spinnerField.setCornerRadius(dp(14));
+        releaseSpinner.setBackground(spinnerField);
+        releaseSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (spinnerSyncing) {
+                    return;
+                }
+                String tag = position > 0 && position - 1 < releases.size()
+                        ? releases.get(position - 1).tag : "";
+                if (tag.equals(selectedTag())) {
+                    return;
+                }
+                settings().edit().putString(KEY_RELEASE, tag).apply();
+                addLog(tag.isEmpty()
+                        ? "release: none selected"
+                        : "release selected: " + tag);
+                refreshPayloadUi();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        card.addView(releaseSpinner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(spacer(10));
+
+        repoStatus = new TextView(this);
+        repoStatus.setTextColor(cOnSurfaceVariant);
+        repoStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        repoStatus.setLineSpacing(dp(2), 1f);
+        card.addView(repoStatus);
+        return card;
+    }
+
+    /** Fills the dropdown from {@link #releases}, keeping the saved choice selected. */
+    private void bindReleases() {
+        if (releaseSpinner == null) {
+            return;
+        }
+        List<String> labels = new ArrayList<>();
+        labels.add("No release selected");
+        for (ReleaseFeed.Entry entry : releases) {
+            labels.add(entry.label());
+        }
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, labels) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                return styleSpinner(super.getView(position, convertView, parent));
+            }
+
+            @Override
+            public View getDropDownView(int position, View convertView, ViewGroup parent) {
+                return styleSpinner(super.getDropDownView(position, convertView, parent));
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerSyncing = true;
+        releaseSpinner.setAdapter(adapter);
+        String tag = selectedTag();
+        int position = 0;
+        for (int i = 0; i < releases.size(); i++) {
+            if (releases.get(i).tag.equals(tag)) {
+                position = i + 1;
+                break;
+            }
+        }
+        releaseSpinner.setSelection(position);
+        /* The spinner reports the selection it was given from the queue, after
+         * this method returns, so the flag has to clear behind that report. */
+        releaseSpinner.post(() -> spinnerSyncing = false);
+        refreshPayloadUi();
+    }
+
+    private View styleSpinner(View view) {
+        if (view instanceof TextView) {
+            TextView text = (TextView) view;
+            text.setTextColor(cOnSurface);
+            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            text.setPadding(dp(14), dp(12), dp(14), dp(12));
+        }
+        return view;
+    }
+
+    private String selectedTag() {
+        return settings().getString(KEY_RELEASE, "");
+    }
+
+    private ReleaseFeed.Entry selectedRelease() {
+        String tag = selectedTag();
+        for (ReleaseFeed.Entry entry : releases) {
+            if (entry.tag.equals(tag)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /** The line under the dropdown: what is cached, and what the choice is. */
+    private String repoSummary() {
+        if (releases.isEmpty()) {
+            return "Nothing cached yet. Press Fetch to read the release list.";
+        }
+        long at = ReleaseFeed.cachedAt(this);
+        String when = at > 0
+                ? new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date(at))
+                : "unknown";
+        String tag = selectedTag();
+        return releases.size() + " release(s), newest first \u00b7 fetched " + when
+                + (tag.isEmpty() ? " \u00b7 nothing selected yet" : " \u00b7 using " + tag);
+    }
+
+    private void fetchReleases() {
+        if (releaseFetch == null) {
+            return;
+        }
+        releaseFetch.setEnabled(false);
+        releaseFetch.setAlpha(0.38f);
+        addLog("fetching releases from " + ReleaseFeed.REPO_URL);
+        new Thread(() -> {
+            List<ReleaseFeed.Entry> fetched = null;
+            String failure = null;
+            try {
+                fetched = ReleaseFeed.fetch();
+                ReleaseFeed.cache(this, fetched);
+            } catch (Throwable t) {
+                failure = t.getMessage() == null ? t.toString() : t.getMessage();
+            }
+            final List<ReleaseFeed.Entry> list = fetched;
+            final String error = failure;
+            ui.post(() -> {
+                releaseFetch.setEnabled(true);
+                releaseFetch.setAlpha(1f);
+                if (error != null) {
+                    addLog("release list failed: " + error);
+                    toast("Fetch failed: " + error);
+                } else {
+                    releases.clear();
+                    releases.addAll(list);
+                    bindReleases();
+                    addLog("release list: " + list.size() + " release(s), newest first");
+                    toast(list.isEmpty() ? "No releases" : list.size() + " release(s)");
+                }
+                refreshPayloadUi();
+            });
+        }).start();
+    }
+
     private void prepareRelease() {
+        String tag = selectedTag();
+        if (tag.isEmpty()) {
+            toast("Select a release first");
+            return;
+        }
         if (!bound) {
             toast("Connect Shizuku first");
             return;
         }
-        String version = releaseVersion.getText().toString().trim();
-        if (version.isEmpty()) {
-            toast("Enter a release version first");
-            return;
-        }
         releasePrepare.setEnabled(false);
-        addLog("fetching release " + version);
+        addLog("preparing " + tag);
         new Thread(() -> {
-            PayloadStore.Result result = PayloadStore.fetchRelease(this, version);
+            PayloadStore.Result result = PayloadStore.fetchRelease(this, tag);
             ui.post(() -> {
                 if (result.ok()) {
-                    addLog("release " + version + " ready: "
+                    addLog("release " + tag + (result.cached ? " already cached: " : " ready: ")
                             + PayloadStore.EXPLOIT + " "
-                            + PayloadStore.describe(PayloadStore.exploit(this)) + ", "
+                            + PayloadStore.describe(PayloadStore.exploit(this, tag)) + ", "
                             + PayloadStore.PROFILE + " "
-                            + PayloadStore.describe(PayloadStore.profile(this)));
-                    toast("Release " + version + " ready");
+                            + PayloadStore.describe(PayloadStore.profile(this, tag)));
+                    toast(result.cached
+                            ? "Release " + tag + " was already cached"
+                            : "Release " + tag + " ready");
                 } else {
-                    addLog("release " + version + " failed: " + result.error);
+                    addLog("release " + tag + " failed: " + result.error);
                     toast("Failed: " + result.error);
                 }
                 refreshPayloadUi();
@@ -1572,32 +1758,62 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /**
+     * Prepare has two conditions, and both are about the run rather than the
+     * download: a release chosen, because the tag names the directory, and the
+     * user service bound, because the pair only leaves the app through it.
+     */
     private void refreshPayloadUi() {
         if (releaseStatus == null) {
             return;
         }
-        boolean ready = bound;
-        releaseVersion.setEnabled(ready);
-        releasePrepare.setEnabled(ready);
+        String tag = selectedTag();
+        ReleaseFeed.Entry entry = selectedRelease();
+        boolean connected = bound;
+        boolean chosen = !tag.isEmpty();
+        /* A release the list already knows to be incomplete cannot be prepared;
+         * one the cache has not seen yet is given the benefit of the doubt. */
+        boolean usable = entry == null || entry.hasAssets;
+
+        boolean prepareReady = connected && chosen && usable;
+        releasePrepare.setEnabled(prepareReady);
+        releasePrepare.setAlpha(prepareReady ? 1f : 0.38f);
+
+        if (repoStatus != null) {
+            repoStatus.setText(repoSummary());
+        }
         if (workdirClear != null) {
-            workdirClear.setEnabled(ready);
-            workdirClear.setAlpha(ready ? 1f : 0.38f);
-            workdirStatus.setText(!ready
+            workdirClear.setEnabled(connected);
+            workdirClear.setAlpha(connected ? 1f : 0.38f);
+            workdirStatus.setText(!connected
                     ? "Connect Shizuku first: clearing needs the user service."
                     : setting(KEY_WORKDIR_CLEARED, false)
                     ? "Cleared. The next run creates " + Workdir.PATH
                             + " again and copies both files."
                     : "Left in place between runs: a run reuses it while the hashes match.");
         }
-        if (!ready) {
-            releaseStatus.setText("Connect Shizuku first: the download stays disabled"
-                    + " until the user service is bound.");
-            return;
+
+        StringBuilder text = new StringBuilder();
+        if (!chosen) {
+            text.append("No release selected. Choose one in the repository card below;"
+                    + " Prepare stays disabled until then.");
+        } else if (!connected) {
+            text.append(tag).append(": connect Shizuku first, Prepare stays disabled until"
+                    + " the user service is bound.");
+        } else if (!usable) {
+            text.append(tag).append(": that release has no ").append(PayloadStore.ASSET_EXPLOIT)
+                    .append(" or no ").append(PayloadStore.ASSET_PROFILE)
+                    .append(", so there is nothing to prepare. Pick another one.");
+        } else if (PayloadStore.exists(this, tag)) {
+            text.append(tag).append(" \u00b7 ")
+                    .append(PayloadStore.EXPLOIT).append(' ')
+                    .append(PayloadStore.describe(PayloadStore.exploit(this, tag))).append('\n')
+                    .append(PayloadStore.PROFILE).append(' ')
+                    .append(PayloadStore.describe(PayloadStore.profile(this, tag)));
+        } else {
+            text.append(tag).append(": not downloaded yet. Press Prepare.");
         }
-        releaseStatus.setText(PayloadStore.EXPLOIT + "  "
-                + PayloadStore.describe(PayloadStore.exploit(this)) + "\n"
-                + PayloadStore.PROFILE + "  "
-                + PayloadStore.describe(PayloadStore.profile(this)));
+        releaseStatus.setText(text);
     }
 
     private BottomNavigationView buildBottomNav() {
@@ -1748,15 +1964,6 @@ public class MainActivity extends Activity {
         }
         focused.post(() -> focused.requestRectangleOnScreen(
                 new Rect(0, 0, focused.getWidth(), focused.getHeight() + dp(24)), false));
-    }
-
-    private void hideKeyboard(View view) {
-        InputMethodManager manager =
-                (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (manager != null) {
-            manager.hideSoftInputFromWindow(view.getWindowToken(), 0);
-        }
-        view.clearFocus();
     }
 
     private View spacer(int height) {

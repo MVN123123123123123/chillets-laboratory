@@ -21,17 +21,15 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * The two files the lab works with, kept side by side in one directory that
- * holds nothing else: the exploit binary and the profile JSON.
+ * The exploit binary and the profile it was built for, one directory per
+ * release tag under {@code files/payload}.
  *
- * Both come from one GitHub release, so they are fetched together: a version
- * names the release and the two assets are staged in the cache directory
- * first. Either both land in the payload directory or neither does, because a
- * mismatched pair is worse than no pair - the profile describes the kernel the
- * exploit was built for.
- *
- * A new profile never lands on top of the old one: the old copy goes to the
- * backup directory under a timestamped name first.
+ * A tag names a release, and both assets are fetched together into that tag's
+ * directory: either both land or neither does, because a mismatched pair is
+ * worse than no pair - the profile describes the kernel the exploit was built
+ * for. One directory per tag is what makes a version worth caching: a release
+ * already on disk is not downloaded again, and switching between two of them
+ * costs nothing.
  */
 final class PayloadStore {
 
@@ -42,9 +40,11 @@ final class PayloadStore {
     static final String ASSET_EXPLOIT = "exp";
     static final String ASSET_PROFILE = "profile.json";
 
-    /** Names in the payload directory. */
+    /** Names in a tag's payload directory. */
     static final String EXPLOIT = "exploit";
     static final String PROFILE = "profile.json";
+
+    private static final String HASHES = "payload.sha256";
 
     private static final Pattern VERSION = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
     private static final long MAX_BYTES = 64L * 1024 * 1024;
@@ -52,17 +52,24 @@ final class PayloadStore {
     /** Null error means both files are in place. */
     static final class Result {
         final String error;
+        /** True when the release was already on disk, so nothing was fetched. */
+        final boolean cached;
 
-        private Result(String error) {
+        private Result(String error, boolean cached) {
             this.error = error;
+            this.cached = cached;
         }
 
         static Result success() {
-            return new Result(null);
+            return new Result(null, false);
+        }
+
+        static Result cached() {
+            return new Result(null, true);
         }
 
         static Result failed(String error) {
-            return new Result(error);
+            return new Result(error, false);
         }
 
         boolean ok() {
@@ -77,34 +84,41 @@ final class PayloadStore {
         return base + version + "/" + asset;
     }
 
-    static File dir(Context context) {
+    /** The directory holding one directory per release tag. */
+    static File root(Context context) {
         return new File(context.getFilesDir(), "payload");
     }
 
-    static File backups(Context context) {
-        return new File(context.getFilesDir(), "payload-backup");
+    static File dir(Context context, String tag) {
+        return new File(root(context), tag);
     }
 
-    static File exploit(Context context) {
-        return new File(dir(context), EXPLOIT);
+    static File exploit(Context context, String tag) {
+        return new File(dir(context, tag), EXPLOIT);
     }
 
-    static File profile(Context context) {
-        return new File(dir(context), PROFILE);
+    static File profile(Context context, String tag) {
+        return new File(dir(context, tag), PROFILE);
+    }
+
+    private static File hashes(Context context, String tag) {
+        return new File(dir(context, tag), HASHES);
+    }
+
+    /** Cheap enough for the UI thread: are both files there at all? */
+    static boolean exists(Context context, String tag) {
+        return tag != null && !tag.isEmpty()
+                && exploit(context, tag).isFile() && profile(context, tag).isFile();
     }
 
     /**
-     * Hashes of the pair on disk, one "<sha256> <name>" line each, the same
-     * shape sha256sum prints. A run copies the pair to /data/local/tmp/cve99491
-     * and compares against this, so a pair left over from an older release is
-     * not run by mistake.
+     * Hashes of one tag's pair, one "&lt;sha256&gt; &lt;name&gt;" line each, the shape
+     * sha256sum prints. A run copies the pair to /data/local/tmp/cve99491 and
+     * compares against this, so a pair left over from another release is not run
+     * by mistake.
      */
-    static File hashes(Context context) {
-        return new File(context.getFilesDir(), "payload.sha256");
-    }
-
-    static String storedHash(Context context, String name) {
-        File file = hashes(context);
+    static String storedHash(Context context, String tag, String name) {
+        File file = hashes(context, tag);
         if (!file.isFile()) {
             return null;
         }
@@ -119,6 +133,24 @@ final class PayloadStore {
             return null;
         }
         return null;
+    }
+
+    /** Whether one tag's pair is on disk and still matches the hashes recorded with it. */
+    static boolean verify(Context context, String tag) {
+        if (!exists(context, tag)) {
+            return false;
+        }
+        String exploitHash = storedHash(context, tag, EXPLOIT);
+        String profileHash = storedHash(context, tag, PROFILE);
+        if (exploitHash == null || profileHash == null) {
+            return false;
+        }
+        try {
+            return exploitHash.equalsIgnoreCase(sha256(exploit(context, tag)))
+                    && profileHash.equalsIgnoreCase(sha256(profile(context, tag)));
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     static String sha256(File file) throws IOException {
@@ -142,13 +174,16 @@ final class PayloadStore {
         return hex.toString();
     }
 
-    private static void recordHashes(Context context) throws IOException {
-        String text = sha256(exploit(context)) + " " + EXPLOIT + "\n"
-                + sha256(profile(context)) + " " + PROFILE + "\n";
-        Files.write(hashes(context).toPath(), text.getBytes(StandardCharsets.UTF_8));
+    private static void recordHashes(Context context, String tag) throws IOException {
+        String text = sha256(exploit(context, tag)) + " " + EXPLOIT + "\n"
+                + sha256(profile(context, tag)) + " " + PROFILE + "\n";
+        Files.write(hashes(context, tag).toPath(), text.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** Blocking: call from a worker thread. */
+    /**
+     * Blocking: call from a worker thread. A tag already on disk is not fetched
+     * again, which is the whole point of one directory per release.
+     */
     static Result fetchRelease(Context context, String version) {
         return fetchRelease(context, RELEASE_BASE, version);
     }
@@ -159,6 +194,9 @@ final class PayloadStore {
         if (!VERSION.matcher(tag).matches()) {
             return Result.failed("the version may only hold letters, digits, dot, dash"
                     + " and underscore");
+        }
+        if (verify(context, tag)) {
+            return Result.cached();
         }
         File staging = new File(context.getCacheDir(), "release-" + tag);
         try {
@@ -176,17 +214,15 @@ final class PayloadStore {
             if (profileError != null) {
                 return Result.failed(ASSET_PROFILE + ": " + profileError);
             }
-            File directory = dir(context);
+            File directory = dir(context, tag);
             if (!directory.isDirectory() && !directory.mkdirs()) {
                 return Result.failed("could not create " + directory);
             }
-            backUpProfile(context);
-            Files.move(stagedExploit.toPath(), exploit(context).toPath(),
+            Files.move(stagedExploit.toPath(), exploit(context, tag).toPath(),
                     StandardCopyOption.REPLACE_EXISTING);
-            Files.move(stagedProfile.toPath(), profile(context).toPath(),
+            Files.move(stagedProfile.toPath(), profile(context, tag).toPath(),
                     StandardCopyOption.REPLACE_EXISTING);
-            recordHashes(context);
-            purge(directory);
+            recordHashes(context, tag);
             return Result.success();
         } catch (IOException e) {
             return Result.failed(e.toString());
@@ -234,36 +270,22 @@ final class PayloadStore {
         }
     }
 
-    private static void backUpProfile(Context context) throws IOException {
-        File current = profile(context);
-        if (!current.isFile()) {
-            return;
-        }
-        File directory = backups(context);
-        if (!directory.isDirectory() && !directory.mkdirs()) {
-            throw new IOException("could not create " + directory);
-        }
-        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
-        File copy = new File(directory, "profile-" + stamp + ".json");
-        for (int attempt = 2; copy.exists(); attempt++) {
-            copy = new File(directory, "profile-" + stamp + "-" + attempt + ".json");
-        }
-        Files.copy(current.toPath(), copy.toPath());
-    }
-
-    /** Leaves the payload directory holding exactly the exploit and the profile. */
-    private static void purge(File directory) {
-        File[] files = directory.listFiles();
-        if (files == null) {
-            return;
-        }
-        for (File file : files) {
-            String name = file.getName();
-            if (EXPLOIT.equals(name) || PROFILE.equals(name)) {
-                continue;
+    /**
+     * Removes what the single-directory layout left behind: the pair at the root
+     * of the payload directory, its hash file and the profile backups. One
+     * directory per tag supersedes all three.
+     */
+    static void dropLegacy(Context context) {
+        File[] files = root(context).listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (file.isFile()) {
+                    file.delete();
+                }
             }
-            deleteTree(file);
         }
+        deleteTree(new File(context.getFilesDir(), "payload-backup"));
+        new File(context.getFilesDir(), "payload.sha256").delete();
     }
 
     private static void deleteTree(File file) {
@@ -294,6 +316,6 @@ final class PayloadStore {
         }
         String when = new SimpleDateFormat("HH:mm", Locale.US)
                 .format(new Date(file.lastModified()));
-        return size + " · " + when;
+        return size + " \u00b7 " + when;
     }
 }
