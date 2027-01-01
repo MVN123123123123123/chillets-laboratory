@@ -3,7 +3,6 @@ name: build
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -20,6 +19,12 @@ env:
 
 jobs:
   apk:
+    # A push arrives with every change; a build has to be asked for, with
+    # [build] anywhere in the commit message. Manual runs always build, which is
+    # how a commit without the suffix gets its APK.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || contains(github.event.head_commit.message, '[build]')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
