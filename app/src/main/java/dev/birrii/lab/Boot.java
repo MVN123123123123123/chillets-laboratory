@@ -24,16 +24,25 @@ final class Boot {
     }
 
     static String id() {
-        try {
-            String id = new String(Files.readAllBytes(new File(PROC).toPath()),
-                    StandardCharsets.UTF_8).trim();
-            if (!id.isEmpty()) {
-                return "proc:" + id;
-            }
-        } catch (Throwable ignored) {
-            /* Not readable here; the anchor below needs no permission. */
+        String raw = raw();
+        if (!raw.isEmpty()) {
+            return "proc:" + raw;
         }
         return ANCHOR + (System.currentTimeMillis() - SystemClock.elapsedRealtime()) / 60000L;
+    }
+
+    /**
+     * The id as the kernel prints it, which is the form the exploit writes to
+     * its own boot file. Empty when the file cannot be read, and then the
+     * exploit's record can be neither confirmed nor denied.
+     */
+    static String raw() {
+        try {
+            return new String(Files.readAllBytes(new File(PROC).toPath()),
+                    StandardCharsets.UTF_8).trim();
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     /**

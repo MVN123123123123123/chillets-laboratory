@@ -109,8 +109,23 @@ buttons, since the manager holds root and the app has nothing left to do.
 
 That record is per boot. The kernel's `boot_id` is stored with the result and
 compared on the next start, so the card comes back to the Shizuku state after a
-reboot, when everything the run arranged is gone. A failed or partial run leaves
-nothing behind: the card returns to Shizuku's state and the run can be repeated.
+reboot, when everything the run arranged is gone.
+
+The card follows the exploit's own record, not only its own. `exp.bootid` in the
+working directory is written before the exploit arms anything, and it is what the
+exploit itself checks before refusing a second run in the same boot. The app
+reads that file and compares it with the boot it is in, so:
+
+- a run that succeeds freezes the card on the success state;
+- a run that fails still consumes the boot, because the kernel state it touched
+  is what the exploit will not touch again - the card says the exploit has
+  already fired and leaves Run dimmed until a reboot;
+- a run started from a shell, with the app never involved, is honoured too.
+
+The exit status is read as well, because the exploit gives the refusal cases
+codes of their own: 0 done, 1 this boot already fired, 2 the profile was
+rejected, 3 an anchor is still held. Each is reported as itself rather than as a
+generic failure.
 
 Root and the manager together are what counts as success. Swapped credentials
 without the module are a partial run: the toast says so, Home stays as it was,

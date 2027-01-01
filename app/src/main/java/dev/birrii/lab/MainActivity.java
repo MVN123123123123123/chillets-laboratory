@@ -145,6 +145,9 @@ public class MainActivity extends Activity {
 
     /** True from the press of Run until the run returns; read by the watcher. */
     private volatile boolean running;
+
+    /** Whether the exploit's own record names this boot. */
+    private boolean fired;
     private long runStartedAt;
     private String runStage;
 
@@ -724,6 +727,7 @@ public class MainActivity extends Activity {
             try {
                 String info = service.info();
                 parseInfo(info);
+                probeFired();
                 ui.post(this::applyDetails);
                 if (setting(KEY_LOG_ROUND_TRIPS, false)) {
                     addLog("info (" + (SystemClock.elapsedRealtime() - started) + " ms): "
@@ -732,6 +736,37 @@ public class MainActivity extends Activity {
             } catch (Throwable t) {
                 Log.i(TAG, "info failed: " + t);
             }
+        }).start();
+    }
+
+    /**
+     * The exploit writes the boot it fires in, before it arms anything, and
+     * refuses a second run against that record. The card follows that record
+     * rather than a flag of its own: it is older than the app, it survives the
+     * app's data being cleared, and it also covers a run started from a shell.
+     */
+    private void probeFired() {
+        if (service == null) {
+            return;
+        }
+        new Thread(() -> {
+            String raw;
+            try {
+                raw = service.run("cat " + Workdir.FIRED + " 2>/dev/null").trim();
+            } catch (Throwable t) {
+                raw = "";
+            }
+            final boolean now = !raw.isEmpty() && raw.equals(Boot.raw());
+            ui.post(() -> {
+                if (fired == now) {
+                    return;
+                }
+                fired = now;
+                addLog("exploit: " + (now
+                        ? "this boot has already fired, run disabled"
+                        : "no fire recorded for this boot"));
+                refreshActions();
+            });
         }).start();
     }
 
@@ -801,6 +836,14 @@ public class MainActivity extends Activity {
                     + (seconds == null ? "" : " · " + seconds + " s")
                     + " · " + clock.format(new Date(at))
                     + " · until the next reboot");
+            return;
+        }
+        if (fired) {
+            styleStatus(cOnSurface, cOnSurfaceVariant);
+            styleBadge("!", cOnSurfaceVariant, cSurfaceContainerHighest);
+            statusTitle.setText("The exploit already fired");
+            statusSubtitle.setText("Its own record names this boot, and it will refuse a"
+                    + " second run \u00b7 reboot to start over");
             return;
         }
         if (bound) {
@@ -1211,8 +1254,8 @@ public class MainActivity extends Activity {
     }
 
     private void runExploit() {
-        if (exploitRanAt() > 0) {
-            toast("Already ran this boot \u00b7 reboot to run again");
+        if (fired || exploitRanAt() > 0) {
+            toast("Already fired this boot \u00b7 reboot to run again");
             return;
         }
         if (!bound || service == null) {
@@ -1290,9 +1333,16 @@ public class MainActivity extends Activity {
                     toast(outcome.swapped
                             ? "Credentials swapped, manager did not come up"
                             : "Root, manager did not come up");
+                } else if (exit == 1) {
+                    toast("The exploit refused: this boot already fired");
+                } else if (exit == 3) {
+                    toast("An anchor is still held this boot \u00b7 reboot first");
+                } else if (exit == 2) {
+                    toast("The profile was rejected");
                 } else {
                     toast(exit < 0 ? "Run did not finish" : "Run failed (exit " + exit + ")");
                 }
+                probeFired();
                 refreshActions();
             });
         }).start();
@@ -1374,22 +1424,30 @@ public class MainActivity extends Activity {
      * left for either of them to do this boot, so both go dim: the manager holds
      * root, and the app's part is over until the machine reboots.
      */
+    /**
+     * The buttons follow the card. A run consumes the boot the moment the
+     * exploit records it, so Run is finished after any run, and both are
+     * finished once the manager holds root.
+     */
     private void refreshActions() {
         if (connectButton == null) {
             return;
         }
-        boolean frozen = !running && exploitRanAt() > 0;
-        boolean runnable = !running && !frozen
-                && bound && serviceVersion == IUserService.VERSION;
+        boolean success = !running && exploitRanAt() > 0;
+        boolean blocked = running || success || fired;
+        boolean runnable = !blocked && bound && serviceVersion == IUserService.VERSION;
         runButton.setEnabled(runnable);
         runButton.setAlpha(runnable ? 1f : 0.38f);
-        connectButton.setEnabled(!running && !frozen && !runnable);
-        connectButton.setAlpha(runnable || running || frozen ? 0.38f : 1f);
+        boolean connectable = !running && !success && !runnable;
+        connectButton.setEnabled(connectable);
+        connectButton.setAlpha(connectable ? 1f : 0.38f);
         if (exploitState != null) {
             if (running) {
                 exploitState.setText("Following the run in " + Workdir.RUN_LOG);
-            } else if (frozen) {
+            } else if (success) {
                 exploitState.setText("The manager holds root \u00b7 reboot to start over");
+            } else if (fired) {
+                exploitState.setText("This boot has fired \u00b7 reboot to run again");
             } else if (bound && serviceVersion != IUserService.VERSION) {
                 exploitState.setText("Service is from another build (version "
                         + serviceVersion + ") \u00b7 press Connect again");

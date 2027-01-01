@@ -33,6 +33,13 @@ final class Workdir {
      */
     static final String RUN_LOG = "/data/local/tmp/cve99491.run.log";
 
+    /**
+     * The boot id the exploit records in its own directory before it arms
+     * anything, and refuses a second run against. It is the authority on
+     * whether this boot has already fired, not a flag kept by the app.
+     */
+    static final String FIRED = PATH + "/exp.bootid";
+
     /** Written first, renamed onto the real name once the bytes are all there. */
     private static final String TEMP = ".new";
 
