@@ -211,6 +211,13 @@ them as the `birrii-lab-apk` artifact. A manual run - `gh workflow run
 build.yml`, or the Run workflow button on the Actions tab - always builds, which
 is how a commit pushed without the suffix gets its APK afterwards.
 
+The suffix is looked for anywhere in the commit message, body included, so a
+body that mentions it builds as well. That is the harmless direction to be
+wrong in: an extra build costs a run, a missed one leaves a commit with no APK.
+A push that does not ask for a build still creates a run, which finishes in
+seconds as skipped without a runner - and it no longer cancels a build that is
+already running.
+
 The runner installs platform 36 and build-tools 35.0.0, AGP 8.7.3's default and
 where `aidl` comes from, so no Android SDK has to be present already.
 
