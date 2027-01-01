@@ -126,8 +126,7 @@ cache directory first, so a release missing an asset, or a transfer that dies
 halfway, leaves the pair already in place untouched. The payload directory
 holds exactly those two files - anything else that turns up in it is removed.
 A profile already in place is copied to the backup directory before the new one
-is moved in, so the previous profile is never lost. The block stays disabled
-until the user service is bound.
+is moved in, so the previous profile is never lost.
 
 Under them, **Clear Working Directory** removes `/data/local/tmp/cve99491`; the next run
 creates it again and copies both files, and the row says so until that happens.
