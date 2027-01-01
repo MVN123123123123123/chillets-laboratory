@@ -203,6 +203,17 @@ Things that cost a build each when they are wrong:
 - Never commit the keystore (`*.jks` and `*.keystore` are ignored). Losing it
   means no further updates: Android refuses an APK signed with a different key.
 
+### CI
+
+A push to `main` alone does not build. `.github/workflows/build.yml` starts only
+when the commit message carries `[build]`, and then builds both APKs and uploads
+them as the `birrii-lab-apk` artifact. A manual run - `gh workflow run
+build.yml`, or the Run workflow button on the Actions tab - always builds, which
+is how a commit pushed without the suffix gets its APK afterwards.
+
+The runner installs platform 36 and build-tools 35.0.0, AGP 8.7.3's default and
+where `aidl` comes from, so no Android SDK has to be present already.
+
 Application id and namespace are `dev.birrii.lab`.
 
 `dev.rikka.shizuku:api` and `:provider` come from Maven Central; `aidl` is
