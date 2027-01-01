@@ -43,6 +43,16 @@ final class Workdir {
     /** The exploit's own log, written with fsync per line, so it survives a panic. */
     static final String EXPLOIT_LOG = PATH + "/exp2.log";
 
+    /**
+     * One line the exploit replaces whole at each step: the stage it is in, and
+     * whether that step reported back. It is the only thing that says where a
+     * run died, because a reboot empties the pipe the log was written to.
+     */
+    static final String STATUS = PATH + "/status";
+
+    /** What {@link #probe()} puts between the record and the log. */
+    static final String PROBE_SPLIT = "\n--log--\n";
+
     /** Written first, renamed onto the real name once the bytes are all there. */
     private static final String TEMP = ".new";
 
@@ -154,12 +164,23 @@ final class Workdir {
      * printed before the log so it is in the output even if the log is cut.
      */
     static String command() {
-        return "rm -f " + RUN_LOG + "; cd " + PATH + " && ./" + PayloadStore.EXPLOIT
+        return "rm -f " + RUN_LOG + " " + STATUS + "; cd " + PATH + " && ./" + PayloadStore.EXPLOIT
                 + " --mode=" + MODE
                 + " --profile ./" + PayloadStore.PROFILE
                 + " --manager " + MANAGER
                 + " > " + RUN_LOG + " 2>&1; rc=$?;"
-                + " echo \"[exit $rc]\"; cat " + RUN_LOG;
+                + " echo \"[exit $rc]\"; cat " + RUN_LOG
+                + "; printf '\\n[status]\\n'; cat " + STATUS + " 2>/dev/null";
+    }
+
+    /**
+     * The record and the log in one round trip, record first, for the watch that
+     * follows a run: the record moves the moment a step is entered, the log only
+     * once the step has flushed a line.
+     */
+    static String probe() {
+        return "cat " + STATUS + " 2>/dev/null; printf '" + PROBE_SPLIT.replace("\n", "\\n")
+                + "'; cat " + RUN_LOG + " 2>/dev/null";
     }
 
     static String run(IUserService service) throws RemoteException {

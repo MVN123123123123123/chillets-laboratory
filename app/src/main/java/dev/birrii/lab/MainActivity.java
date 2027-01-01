@@ -1338,6 +1338,10 @@ public class MainActivity extends Activity {
             final String shown = output;
             final int exit = Workdir.exitCode(shown);
             final RunOutcome outcome = RunOutcome.parse(shown);
+            /* The record is the authority when it is there: it is written by the
+             * same binary that did the work, and unlike the log it survives a
+             * reboot. */
+            final RunStatus record = RunStatus.parse(shown);
             /* A run that stops early leaves its reason in the exploit's own
              * log, which is fsynced per line and so outlives a panic. */
             String diag = "";
@@ -1355,24 +1359,42 @@ public class MainActivity extends Activity {
                 if (!own.isEmpty()) {
                     addLog("the exploit's own log, last lines:\n" + own);
                 }
-                if (exit == 0 && !outcome.finished && !outcome.swapped
+                if (record != null) {
+                    addLog("record: " + record.describe());
+                }
+                if (record == null && exit == 0 && !outcome.finished && !outcome.swapped
                         && !outcome.root && !outcome.manager) {
                     addLog("warning: the run exited cleanly but printed nothing this"
                             + " build understands - the exploit's output may have changed,"
                             + " and the verdict above is only what the log parser could see");
                 }
-                if (outcome.ok()) {
+                boolean ok = record != null ? record.ok() : outcome.ok();
+                boolean partial = record != null
+                        ? record.swapped() && !record.ok() : outcome.partial();
+                if (ok) {
                     settings().edit()
                             .putBoolean(KEY_EXPLOIT_RAN, true)
                             .putLong(KEY_EXPLOIT_RAN_AT, System.currentTimeMillis())
-                            .putString(KEY_EXPLOIT_SECONDS, outcome.seconds)
+                            .putString(KEY_EXPLOIT_SECONDS, record != null && record.seconds > 0
+                                    ? String.format(Locale.US, "%.1f", record.seconds)
+                                    : outcome.seconds)
                             .putString(KEY_EXPLOIT_BOOT, Boot.id())
                             .apply();
                     toast("Root, manager live");
-                } else if (outcome.partial()) {
-                    toast(outcome.swapped
+                } else if (record != null && record.refused()) {
+                    toast("parked".equals(record.detail)
+                            ? "An anchor is still held this boot \u00b7 reboot first"
+                            : "The exploit refused: this boot already fired");
+                } else if (record != null && record.stopped()) {
+                    toast("Stopped in " + record.label()
+                            + " \u00b7 the run did not come back");
+                } else if (partial) {
+                    toast(outcome.swapped || (record != null && record.swapped())
                             ? "Credentials swapped, manager did not come up"
                             : "Root, manager did not come up");
+                } else if (record != null && record.failed()) {
+                    toast("Failed in " + record.label()
+                            + (record.detail.isEmpty() ? "" : " (" + record.detail + ")"));
                 } else if (exit == 1) {
                     toast("The exploit refused: this boot already fired");
                 } else if (exit == 3) {
@@ -1397,13 +1419,19 @@ public class MainActivity extends Activity {
     private void startWatcher() {
         Thread watcher = new Thread(() -> {
             while (running) {
-                String partial = null;
+                String probe = null;
                 try {
-                    partial = service.run("cat " + Workdir.RUN_LOG + " 2>/dev/null");
+                    probe = service.run(Workdir.probe());
                 } catch (Throwable ignored) {
                     /* A busy or gone service must not end the watch. */
                 }
-                final String stage = RunOutcome.stage(partial);
+                int at = probe == null ? -1 : probe.indexOf(Workdir.PROBE_SPLIT);
+                RunStatus record = RunStatus.parse(at < 0 ? probe : probe.substring(0, at));
+                String log = probe == null || at < 0 ? null
+                        : probe.substring(at + Workdir.PROBE_SPLIT.length());
+                /* The record names the step the exploit is in; the log is what
+                 * an older payload leaves behind instead. */
+                final String stage = record != null ? record.label() : RunOutcome.stage(log);
                 ui.post(() -> {
                     if (!running) {
                         return;

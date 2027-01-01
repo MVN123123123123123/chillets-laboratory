@@ -122,10 +122,33 @@ reads that file and compares it with the boot it is in, so:
   already fired and leaves Run dimmed until a reboot;
 - a run started from a shell, with the app never involved, is honoured too.
 
-The exit status is read as well, because the exploit gives the refusal cases
-codes of their own: 0 done, 1 this boot already fired, 2 the profile was
-rejected, 3 an anchor is still held. Each is reported as itself rather than as a
-generic failure.
+**The record comes first.** Before each step the exploit writes
+`/data/local/tmp/cve99491/status`: one line, replaced whole, fsynced and renamed
+into place, so a reader never sees half of it:
+
+```
+stage=late-load result=begin seconds=12.4 pid=23177 detail=
+```
+
+`result` is `ok` when the step reported back, `begin` while it is in progress,
+`fail` with a short `detail`, and `refused` for the two cases where the exploit
+declines before touching anything. The app reads that file instead of guessing
+from prose, and the watch reads it while the run is in flight - it moves the
+moment a step is entered, while the log only moves once a step has flushed a
+line.
+
+It exists for the one case the log cannot cover: a phone that goes down mid-run
+takes the pipe the log was written to with it. After the reboot the record still
+says `stage=oracle result=begin`, which is the difference between "it failed"
+and "it died in the uinput oracle". The verdicts follow from it: `done` + `ok` is
+success, `begin` is a run that never came back, `refused` is a refusal and not a
+failure, and anything past the credential swap without a `done` is reported as
+root without a manager.
+
+The exit status is read too, for a payload that predates the record: 0 done, 1
+this boot already fired, 2 the profile was rejected, 3 an anchor is still held,
+41 the in-place exec failed. When the record is there it wins, because a run that
+dies in the oracle exits 1 and the code alone would call that "already fired".
 
 Root and the manager together are what counts as success. Swapped credentials
 without the module are a partial run: the toast says so, Home stays as it was,
