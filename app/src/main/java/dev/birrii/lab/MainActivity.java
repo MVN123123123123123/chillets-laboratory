@@ -121,6 +121,7 @@ public class MainActivity extends Activity {
     private ScrollView logScroll;
     private LinearLayout homePage;
     private LinearLayout logPage;
+    private LinearLayout exploitPage;
     private LinearLayout settingsPage;
     private TextView aboutVersion;
     private TextView aboutAppId;
@@ -279,6 +280,8 @@ public class MainActivity extends Activity {
         homePage = buildHome();
         logPage = buildLog();
         logPage.setVisibility(View.GONE);
+        exploitPage = buildExploit();
+        exploitPage.setVisibility(View.GONE);
         settingsPage = buildSettings();
         settingsPage.setVisibility(View.GONE);
 
@@ -287,6 +290,7 @@ public class MainActivity extends Activity {
         fill.bottomMargin = dp(TAB_BAR_HEIGHT);
         root.addView(homePage, fill);
         root.addView(logPage, fill);
+        root.addView(exploitPage, fill);
         root.addView(settingsPage, fill);
 
         FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
@@ -926,24 +930,12 @@ public class MainActivity extends Activity {
         return page;
     }
 
-    private LinearLayout buildSettings() {
+    private LinearLayout buildExploit() {
         LinearLayout page = page();
         LinearLayout body = scrollBody(page);
-        body.addView(brandHeader("What the app remembers between launches"));
+        body.addView(brandHeader("The payload a run needs, and where it runs from"));
 
-        addSection(body, "Connection");
-        LinearLayout connection = card();
-        addSwitch(connection, "Connect on launch",
-                "Bind the user service when the screen opens, if Shizuku is running"
-                        + " and access has been granted.",
-                KEY_CONNECT_ON_LAUNCH, true);
-        addDivider(connection);
-        addSwitch(connection, "Log service round trips",
-                "Write every info() call, and how long it took, to the log.",
-                KEY_LOG_ROUND_TRIPS, false);
-        body.addView(connection);
-
-        addSection(body, "Download release");
+        addSection(body, "Release");
         PayloadCard release = payloadCard(
                 "Both files come from one release. The version you type is the tag in "
                         + PayloadStore.RELEASE_BASE + "<version>/ , where the assets are "
@@ -951,7 +943,7 @@ public class MainActivity extends Activity {
                         + ". They land as " + PayloadStore.EXPLOIT + " and "
                         + PayloadStore.PROFILE + " in " + PayloadStore.dir(this)
                         + ", the only two files there. Either both arrive or neither does.",
-                "release version, e.g. v1.0.0",
+                "release version, e.g. v1",
                 v -> prepareRelease());
         releaseVersion = release.url;
         releasePrepare = release.prepare;
@@ -984,6 +976,30 @@ public class MainActivity extends Activity {
         workdirStatus.setPadding(dp(16), 0, dp(16), dp(16));
         workdir.addView(workdirStatus);
         body.addView(workdir);
+
+        body.addView(spacer(24));
+        body.addView(hintCard("Prepare stays disabled until the user service is bound:"
+                + " the download is staged by it, so the two files are written by the"
+                + " same process that later runs them."));
+        return page;
+    }
+
+    private LinearLayout buildSettings() {
+        LinearLayout page = page();
+        LinearLayout body = scrollBody(page);
+        body.addView(brandHeader("What the app remembers between launches"));
+
+        addSection(body, "Connection");
+        LinearLayout connection = card();
+        addSwitch(connection, "Connect on launch",
+                "Bind the user service when the screen opens, if Shizuku is running"
+                        + " and access has been granted.",
+                KEY_CONNECT_ON_LAUNCH, true);
+        addDivider(connection);
+        addSwitch(connection, "Log service round trips",
+                "Write every info() call, and how long it took, to the log.",
+                KEY_LOG_ROUND_TRIPS, false);
+        body.addView(connection);
 
         addSection(body, "ADB key");
         LinearLayout keys = card();
@@ -1373,7 +1389,8 @@ public class MainActivity extends Activity {
         BottomNavigationView bar = new BottomNavigationView(this);
         bar.getMenu().add(0, 1, 0, "Home").setIcon(R.drawable.ic_home);
         bar.getMenu().add(0, 2, 0, "Log").setIcon(R.drawable.ic_log);
-        bar.getMenu().add(0, 3, 0, "Settings").setIcon(R.drawable.ic_settings);
+        bar.getMenu().add(0, 3, 0, "Exploit").setIcon(R.drawable.ic_exploit);
+        bar.getMenu().add(0, 4, 0, "Settings").setIcon(R.drawable.ic_settings);
         bar.setOnItemSelectedListener(item -> {
             showTab((int) item.getItemId() - 1);
             return true;
@@ -1398,8 +1415,12 @@ public class MainActivity extends Activity {
         inShowTab = true;
         homePage.setVisibility(index == 0 ? View.VISIBLE : View.GONE);
         logPage.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
-        settingsPage.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
+        exploitPage.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
+        settingsPage.setVisibility(index == 3 ? View.VISIBLE : View.GONE);
         if (index == 2) {
+            refreshPayloadUi();
+        }
+        if (index == 3) {
             refreshSettingsInfo();
         }
         try {

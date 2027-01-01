@@ -27,6 +27,8 @@ String info();                // uid, kernel, pagesize, selinux, seccomp
 
 ## Screens
 
+Four tabs: **Home**, **Log**, **Exploit**, **Settings**.
+
 **Home** — status card, two actions, then the facts:
 
 | Card | Meaning |
@@ -93,12 +95,9 @@ Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.
 
 **Log** — app and shell-service activity, with Copy and Clear.
 
-**Settings** — what the app remembers between launches:
-
-| Setting | Default | Effect |
-|---|---|---|
-| Connect on launch | on | Bind the user service when the screen opens, when Shizuku is running and access is granted. The Connect button always connects, whatever this says |
-| Log service round trips | off | Write every `info()` call, and how long it took, to the log |
+**Exploit** — the payload a run needs, and where it runs from. Both cards
+stay disabled until the user service is bound, because the download is
+staged through it.
 
 **Download release** takes a version, not a link. The app fetches the two assets
 of that release itself:
@@ -132,6 +131,13 @@ until the user service is bound.
 
 Under them, **Clear Working Directory** removes `/data/local/tmp/cve99491`; the next run
 creates it again and copies both files, and the row says so until that happens.
+
+**Settings** — what the app remembers between launches:
+
+| Setting | Default | Effect |
+|---|---|---|
+| Connect on launch | on | Bind the user service when the screen opens, when Shizuku is running and access is granted. The Connect button always connects, whatever this says |
+| Log service round trips | off | Write every `info()` call, and how long it took, to the log |
 
 **Reset ADB key** replaces the RSA key offered on the localhost ADB
 channel; the device then has to authorize the new key before Shizuku can be
