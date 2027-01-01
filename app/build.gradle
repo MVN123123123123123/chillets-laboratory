@@ -5,10 +5,10 @@ plugins {
 // Signing keys come from the environment, never from the repository: CI decodes
 // them from secrets, a local build can export the same four variables. With no
 // key the release build stays unsigned and still assembles.
-def signingStore = System.getenv('RELEASE_KEYSTORE')
-def signingStorePassword = System.getenv('RELEASE_KEYSTORE_PASSWORD')
-def signingAlias = System.getenv('RELEASE_KEY_ALIAS')
-def signingKeyPassword = System.getenv('RELEASE_KEY_PASSWORD')
+def signingStore = System.getenv('RELEASE_KEYSTORE')?.trim()
+def signingStorePassword = System.getenv('RELEASE_KEYSTORE_PASSWORD')?.trim()
+def signingAlias = System.getenv('RELEASE_KEY_ALIAS')?.trim()
+def signingKeyPassword = System.getenv('RELEASE_KEY_PASSWORD')?.trim()
 def signingReady = signingStore != null && file(signingStore).isFile()
 
 android {

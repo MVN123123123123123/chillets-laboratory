@@ -42,11 +42,24 @@ jobs:
       - name: Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      # Fails here, with the aliases the keystore really has, instead of inside
+      # packageRelease with a masked alias name.
       - name: Decode the signing key
         if: env.KEYSTORE_BASE64 != ''
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
           echo "RELEASE_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          aliases=$(keytool -list -keystore "$RUNNER_TEMP/release.keystore" \
+                      -storepass "$(echo "$KEYSTORE_PASSWORD" | tr -d '\n')" \
+                    | sed -n '/PrivateKeyEntry/!d; s/,.*//; s/^ *//; p')
+          echo "aliases in the keystore: ${aliases:-none}"
+          if ! printf '%s\n' "$aliases" | grep -qx "$(echo "$KEY_ALIAS" | tr -d '\n')"; then
+            echo "::error::KEY_ALIAS does not match any alias above"
+            exit 1
+          fi
 
       - name: Assemble
         env:
