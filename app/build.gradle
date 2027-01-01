@@ -11,6 +11,20 @@ def signingAlias = System.getenv('RELEASE_KEY_ALIAS')?.trim()
 def signingKeyPassword = System.getenv('RELEASE_KEY_PASSWORD')?.trim()
 def signingReady = signingStore != null && file(signingStore).isFile()
 
+// The alias is read from the keystore instead of being a fourth secret to get
+// wrong: keytool writes it, and nothing about it is worth remembering.
+if (signingReady) {
+    def store = java.security.KeyStore.getInstance(file(signingStore), signingStorePassword.toCharArray())
+    def keys = store.aliases().toList().findAll { store.isKeyEntry(it) }
+    if (signingAlias == null || !keys.contains(signingAlias)) {
+        if (keys.size() != 1) {
+            throw new GradleException("RELEASE_KEY_ALIAS must name one of ${keys} in ${signingStore}")
+        }
+        logger.lifecycle("signing with ${keys[0]}, the only key in the keystore")
+        signingAlias = keys[0]
+    }
+}
+
 android {
     namespace 'dev.birrii.lab'
     compileSdk 36

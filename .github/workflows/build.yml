@@ -42,25 +42,20 @@ jobs:
       - name: Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      # Fails here, with the aliases the keystore really has, instead of inside
-      # packageRelease with a masked alias name.
+      # The alias is listed here and picked up by Gradle, so a missing or wrong
+      # KEY_ALIAS cannot fail the build; what lands in the log is the keystore's
+      # own view of itself.
       - name: Decode the signing key
         if: env.KEYSTORE_BASE64 != ''
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
           echo "RELEASE_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
-          trim() { sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'; }
-          aliases=$(keytool -list -keystore "$RUNNER_TEMP/release.keystore" \
-                      -storepass "$(printf '%s' "$KEYSTORE_PASSWORD" | trim)" \
-                    | sed -n '/PrivateKeyEntry/!d; s/,.*//; p' | trim)
-          echo "aliases in the keystore: [$(printf '%s' "$aliases" | tr '\n' ' ')]"
-          if ! printf '%s\n' "$aliases" | grep -qxF -- "$(printf '%s' "$KEY_ALIAS" | trim)"; then
-            echo "::error::KEY_ALIAS does not match any alias above, set it to one of them"
-            exit 1
-          fi
+          echo "keystore entries:"
+          keytool -list -keystore "$RUNNER_TEMP/release.keystore" \
+                  -storepass "$(printf '%s' "$KEYSTORE_PASSWORD" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')" \
+                | sed -n '/Entry/,$p'
 
       - name: Assemble
         env:

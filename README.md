@@ -163,26 +163,40 @@ to the keystore), `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and
 `RELEASE_KEY_PASSWORD`. Without them the release build is unsigned and still
 succeeds, so a clone builds without any setup.
 
-In CI the keystore itself comes from the `KEYSTORE_BASE64` secret, with
-`KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` alongside it:
+`RELEASE_KEY_ALIAS` may be left out: the alias is read from the keystore, and
+it has to be given only when the store holds more than one key.
+
+In CI the keystore comes from the `KEYSTORE_BASE64` secret, with
+`KEYSTORE_PASSWORD` and optionally `KEY_ALIAS` and `KEY_PASSWORD` alongside it.
+The workflow decodes it into the runner's temp directory, lists the entries, and
+runs `apksigner verify` before uploading, so an unsigned APK cannot pass as a
+signed one.
 
 ```sh
-keytool -genkeypair -keystore birrii.jks -alias birrii -keyalg RSA -keysize 4096 \
-        -validity 10000 -dname "CN=Birrii Lab"
-base64 -w0 birrii.jks | gh secret set KEYSTORE_BASE64 -R birrii/chillets-laboratory
-gh secret set KEYSTORE_PASSWORD -R birrii/chillets-laboratory
-gh secret set KEY_ALIAS -R birrii/chillets-laboratory
-gh secret set KEY_PASSWORD -R birrii/chillets-laboratory
+keytool -genkeypair -keystore birrii.jks -storetype PKCS12 -alias birrii \
+        -keyalg RSA -keysize 4096 -validity 10000 \
+        -storepass 'change-me-123' -dname "CN=Birrii Lab, O=Birrii, C=VN"
+
+base64 -w0 birrii.jks > birrii.jks.b64        # macOS: base64 -i birrii.jks -o birrii.jks.b64
+gh secret set KEYSTORE_BASE64 -R birrii/chillets-laboratory < birrii.jks.b64
+gh secret set KEYSTORE_PASSWORD -R birrii/chillets-laboratory --body 'change-me-123'
 ```
 
-The keystore is never committed (`*.jks` and `*.keystore` are ignored). The
-workflow decodes it into the runner's temp directory and runs `apksigner verify`
-before uploading, so an unsigned APK cannot pass as a signed one.
+Things that cost a build each when they are wrong:
 
-Every push to `main` runs `.github/workflows/build.yml`, which builds both and
-uploads them as the `birrii-lab-apk` artifact. The runner installs platform 36
-and build-tools 35.0.0 - AGP 8.7.3's default, and where `aidl` comes from - so
-no Android SDK has to be present already.
+- `-storepass` must be at least six characters for PKCS12, and `-keypass` should
+  be left alone: PKCS12 does not support a key password that differs from the
+  store password, so keeping them equal avoids a keystore whose second password
+  is silently not what you think it is.
+- Give `gh secret set` the value with `--body`, or pipe it with `printf`
+  without a newline. A secret typed through stdin ends in a newline, and the
+  build reads that newline as part of the value. Everything is trimmed now, but
+  a secret that differs only by whitespace is a bad hour to debug.
+- The alias is whatever `-alias` said. The build reads it from the store and
+  says which one it used, so it no longer has to be remembered - but if the
+  store has several keys, `KEY_ALIAS` has to name one of them.
+- Never commit the keystore (`*.jks` and `*.keystore` are ignored). Losing it
+  means no further updates: Android refuses an APK signed with a different key.
 
 Application id and namespace are `dev.birrii.lab`.
 
