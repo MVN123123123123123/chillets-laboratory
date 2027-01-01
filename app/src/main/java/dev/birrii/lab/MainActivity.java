@@ -1337,6 +1337,12 @@ public class MainActivity extends Activity {
                 if (!own.isEmpty()) {
                     addLog("the exploit's own log, last lines:\n" + own);
                 }
+                if (exit == 0 && !outcome.finished && !outcome.swapped
+                        && !outcome.root && !outcome.manager) {
+                    addLog("warning: the run exited cleanly but printed nothing this"
+                            + " build understands - the exploit's output may have changed,"
+                            + " and the verdict above is only what the log parser could see");
+                }
                 if (outcome.ok()) {
                     settings().edit()
                             .putBoolean(KEY_EXPLOIT_RAN, true)
