@@ -10,7 +10,11 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # Runs are deliberate now, so a later push queues behind one instead of
+  # killing it: concurrency is decided for the whole run, before the job-level
+  # check, so a docs push would otherwise cancel a build it was never meant to
+  # touch.
+  cancel-in-progress: false
 
 env:
   # Empty until the secret exists: the release build then stays unsigned
