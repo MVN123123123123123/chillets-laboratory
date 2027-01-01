@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ChilletsLaboratory"
+rootProject.name = "BirriiLab"
 include ':app'

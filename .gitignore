@@ -7,25 +7,12 @@ local.properties
 *.keystore
 *.jks
 
-# the exploit binary is fetched, not committed
-app/src/main/assets/timer
-
-# python bytecode
-__pycache__/
-*.pyc
 
 # ide
 .idea/
 *.iml
 .DS_Store
-/gradle/wrapper/gradle-wrapper.jar
-/gradle/wrapper/gradle-wrapper.properties
-/gradlew
-/gradlew.bat
-tegu-cp3a.261005.005-factory-6166e73e.zip
-sam_a1560/
 
-# Agents. For the ease of porting to devices.
-timerroot-port
-AGENTS.md
 
+# agent workspace
+.openhands/

@@ -1,74 +1,223 @@
-# Chillet's Laboratory
-**Samsung exploit is experimental, expect it to be ass.**
+# Birrii Lab — base
 
-A lab for testing CVE exploit temp roots on Android, not just the current UAF
-exploit. Ehh, more like a one-person lab, but don't mind that. It started as a fork of TimerRoot, the one-tap app for
-CVE-2026-98260, and keeps that exploit while it grows into a place for
-other temp-root and KernelSU late-load research.
+A minimal Android app that runs its privileged work through a **Shizuku user
+service**. Nothing else: the screen is a status card, the device rows and the
+kernel rows, plus a log. It is the starting point for a new tool, not a tool
+itself.
 
-The name comes from Chillet, my favourite Pal in Palworld and the cursed April fool's ver. of it. Nothing deeper
-than that, trust me brada
+The app process is `untrusted_app`, so it cannot read tracefs, `/proc` entries
+owned by system, or run a shell. `UserService` is started by Shizuku as the
+shell user (`uid 2000`, `u:r:shell:s0`) and hands the app exactly two things:
 
-**Definitely for Research use only** Use it only on hardware you own or are explicitly
-allowed to modify :)
+```aidl
+String run(String command);   // one command through /system/bin/sh
+String info();                // uid, kernel, pagesize, selinux, seccomp
+```
 
+## What is in the box
 
-
-**recommends using [Shizuku Next](https://github.com/rushiranpise/Shizuku-Next) for Auto root operation.**
-
-
-
-![Chillet's Laboratory status screen](docs/images/status.png)
-
-## Overview
-
-Chillet's Laboratory wraps a conf-driven kernel exploit in an ordinary Android app. The
-exploit is in `p7a/timer_p7a.c`; every kernel-specific constant lives in a
-HOCON profile under `conf/`, selected at runtime from `uname -r` and the
-userspace page size. The rest of the repository is the app shell around it:
-UI, state detection, Shizuku plumbing and boot automation.
-
-What it does:
-
-- runs the exploit as the shell user through Shizuku(Shizuku-next for some additional features if you want to), then keeps a `uid=0`
-  shell open;
-- late-loads KernelSU, KernelSU-Next, SukiSU Ultra or ReSukiSU (now BakaSU), ending in
-  `SELinux: Permissive` and `su` in `u:r:ksu:s0`;
-- supports Samsung devices with a separate DEFEX/KDP chain pinned to the
-  diabl0w/KernelSU Samsung build;
-- can re-run the whole chain automatically on every real boot through a localhost ADB channel;
-- shows an optional boot status screen over the lock screen;
-- checks GitHub for newer builds without installing anything by itself.
-
-The exploit is tied to a kernel build, not a device name: a matching profile
-must exist for the running kernel, and the app refuses to fall back to another
-one. The fixed target name (lynx) originated from the old build specifically ported for the pixel 7a, before moving on to other device, hence why it's not used to detect a matching profile now, only added in for the fun of the game :)
-
-## Documentation
-
-| Guide | Contents |
+| Part | What it does |
 |---|---|
-| [Installation and usage](docs/installation.md) | Prerequisites, Shizuku setup, installing the exploit, first root, every screen and action, auto-root, Samsung mode, safety and troubleshooting |
-| [Building](docs/building.md) | JDK/SDK/NDK requirements, Gradle and Gradle-free builds, signing, CI release workflow, adding profiles |
-| [Porting a kernel](docs/porting.md) | Simplified, human-readable guide to deriving a new kernel profile: the six steps, the numbers you need, validation, QEMU and device gates |
-| [Slabinfo access audit](docs/slabinfo-access-audit.md) | Per-image evidence for shell UID/groups, Android DAC changes, kernel creation mode and SELinux policy; inconclusive image sets are identified |
-| [Supported devices](docs/supported-devices.md) | Manufacturer tables with build numbers, status legend and detailed per-family notes |
-| [Auto-root research](docs/auto-root.md) | Design, Shizuku/ADB field notes, boot implementation and verified logs |
-| [Contributions and credits](docs/contributions.md) | Every upstream project and per-device port this work took ideas from |
-| [Port log](PORT_LOG.md) | Per-gate F1-F16 evidence for every bundled profile |
+| `MainActivity` | Base GUI: status card, **Connect Shizuku**, device rows, kernel rows, log tab |
+| `UserService` | The shell-side implementation behind the AIDL above |
+| `ShizukuStarter` | Starts Shizuku without leaving the app: over the loopback ADB channel, then through `su` |
+| `AdbLocal` / `AdbKey` | Minimal ADB client for `127.0.0.1` and the RSA key adbd expects |
+| `BinderKickActivity` | Second, invisible process that makes the server push its binder |
+| `AppTitleView` | The rounded display face used for the app title |
 
-Start with [Installation](docs/installation.md). It contains the 2-3 minute
-post-boot wait, the requirement, the matching-profile rule and the
-one-shot-per-boot limits that matter before the first run.
+## Screens
 
-## Safety
+Four tabs: **Home**, **Log**, **Exploit**, **Settings**.
 
-Do not kill a parked process, reboot to clear the root shell and KernelSU, and
-remember that SELinux stays permissive until the next reboot (not soft-restart!!!). The full list is
-in [Installation -> Safety](docs/installation.md#safety).
+**Home** — status card, two actions, then the facts:
+
+| Card | Meaning |
+|---|---|
+| Not connected | Shizuku is not running, or access has not been granted |
+| Ready | Shizuku connected and the user service bound |
+
+**Run Exploit** stays dimmed until the user service is bound; **Connect Shizuku**
+is the reverse - it dims once the service is bound, because there is nothing
+left for it to do.
+
+The user service carries an AIDL version, and the record it lives in is keyed
+by a tag that holds the version *and* the install time, so every reinstall gets
+a process of its own; the version is also part of the process name. Shizuku keys its records by package and tag, so a
+build with a different version gets a record of its own, a process of its own,
+and code from the APK that is actually installed. Bumping only `.version()`
+would ask Shizuku to replace the record instead, and the old binder can still
+deliver its callbacks afterwards - Shizuku's own source warns about exactly
+that, and a connect can then land on the previous build's process, which
+answers `null` to every method it does not know. The version is checked after
+connecting through `info()`, which every version of the interface has, so it
+answers even from a process that predates `version()` - an unknown transaction
+there reads back as 0 and would otherwise look like a merely old service. A
+mismatch keeps Run disabled and says which version answered, rather than
+crashing in the middle of a copy, and the log records the pid and the apk the
+answering process was started from.
+
+A run works from the shell-side copy of the pair, `/data/local/tmp/cve99491`,
+and always as the shell user: the service asks `id -u` first and refuses to go
+on unless it answers 2000. The chain is fixed anyway - Shizuku starts the
+service as uid 2000, the files are 0700 and owned by it - but a run under the
+wrong identity would look exactly like an exploit that failed.
+
+- the files are pushed there only when the sha256 of what already sits there no
+  longer matches `files/payload.sha256`, so every run after the first moves
+  nothing;
+- the copy goes through the user service: it opens the file, the app writes the
+  bytes through the descriptor, then the service makes it executable and renames
+  it onto the final name. The rename is atomic, so a half-written file never
+  becomes the runnable one, and the service returns the sha256 of what landed;
+- the command is
+
+  ```
+  cd /data/local/tmp/cve99491 && ./exploit --mode=real_cred \
+      --profile ./profile.json --manager com.sukisu.nova 2>&1; echo "[exit $?]"
+  ```
+
+  The mode and the manager package are fixed for now. The echoed status is how
+  the app learns whether the run ended cleanly; the rest of the output goes to
+  the log.
+
+That directory survives reboots and even uninstalls, which is exactly why the
+hash check is there: a pair left over from an older release must not be run by
+mistake.
+
+Home tracks two states only: the exploit has run, or it has not. A clean exit
+sets it and shows the time; a non-zero status, a timeout or a panic that takes
+the phone down leaves it alone. The exploit itself signals nothing to the
+manager - it either gets root or the kernel panics, and the manager notices on
+its own side.
+
+Device rows: model, device, Android release, ABI, page size.
+Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.
+
+**Log** — app and shell-service activity, with Copy and Clear.
+
+**Exploit** — the payload a run needs, and where it runs from. Both cards
+stay disabled until the user service is bound, because the download is
+staged through it.
+
+**Download release** takes a version, not a link. The app fetches the two assets
+of that release itself:
+
+```
+https://github.com/birrii/CVE-2026-99491/releases/download/<version>/exp
+https://github.com/birrii/CVE-2026-99491/releases/download/<version>/profile.json
+```
+
+and stores them here:
+
+```
+files/payload/
+├── exploit        the release asset `exp`, renamed
+└── profile.json   always this name
+files/payload-backup/profile-YYYYmmdd-HHmmss.json
+files/payload.sha256
+```
+
+The last file records one `<sha256> <name>` line per payload file, in the same
+shape `sha256sum` prints, so a run can tell whether the copy in
+`/data/local/tmp/cve99491` is still the pair the app downloaded.
+
+Both files come from one release and land together: they are staged in the
+cache directory first, so a release missing an asset, or a transfer that dies
+halfway, leaves the pair already in place untouched. The payload directory
+holds exactly those two files - anything else that turns up in it is removed.
+A profile already in place is copied to the backup directory before the new one
+is moved in, so the previous profile is never lost.
+
+Under them, **Clear Working Directory** removes `/data/local/tmp/cve99491`; the next run
+creates it again and copies both files, and the row says so until that happens.
+
+**Settings** — what the app remembers between launches:
+
+| Setting | Default | Effect |
+|---|---|---|
+| Connect on launch | on | Bind the user service when the screen opens, when Shizuku is running and access is granted. The Connect button always connects, whatever this says |
+| Log service round trips | off | Write every `info()` call, and how long it took, to the log |
+
+**Reset ADB key** replaces the RSA key offered on the localhost ADB
+channel; the device then has to authorize the new key before Shizuku can be
+started over ADB. The About rows show version, app id, whether a key is stored,
+and the current Shizuku state.
+
+## Requirements
+
+- Android 12 or newer (`minSdk 30`).
+- [Shizuku](https://shizuku.rikka.app/) installed and running. Press **Connect
+  Shizuku**: it starts the server when it is not running, requests access and
+  binds the user service.
+
+## Build
+
+```sh
+./gradlew assembleDebug      # app/build/outputs/apk/debug/app-debug.apk
+```
+
+The debug APK is signed with a key the machine generates, so it installs as is
+but a new build will not install over an older one - Android refuses an update
+signed with a different key. Sign the release instead when the app has to be
+updated in place.
+
+### Signing
+
+Four environment variables switch release signing on: `RELEASE_KEYSTORE` (path
+to the keystore), `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and
+`RELEASE_KEY_PASSWORD`. Without them the release build is unsigned and still
+succeeds, so a clone builds without any setup.
+
+`RELEASE_KEY_ALIAS` may be left out: the alias is read from the keystore, and
+it has to be given only when the store holds more than one key.
+
+In CI the keystore comes from the `KEYSTORE_BASE64` secret, with
+`KEYSTORE_PASSWORD` and optionally `KEY_ALIAS` and `KEY_PASSWORD` alongside it.
+The workflow decodes it into the runner's temp directory, lists the entries, and
+runs `apksigner verify` before uploading, so an unsigned APK cannot pass as a
+signed one.
+
+```sh
+keytool -genkeypair -keystore birrii.jks -storetype PKCS12 -alias birrii \
+        -keyalg RSA -keysize 4096 -validity 10000 \
+        -storepass 'change-me-123' -dname "CN=Birrii Lab, O=Birrii, C=VN"
+
+base64 -w0 birrii.jks > birrii.jks.b64        # macOS: base64 -i birrii.jks -o birrii.jks.b64
+gh secret set KEYSTORE_BASE64 -R birrii/chillets-laboratory < birrii.jks.b64
+gh secret set KEYSTORE_PASSWORD -R birrii/chillets-laboratory --body 'change-me-123'
+```
+
+Things that cost a build each when they are wrong:
+
+- `-storepass` must be at least six characters for PKCS12, and `-keypass` should
+  be left alone: PKCS12 does not support a key password that differs from the
+  store password, so keeping them equal avoids a keystore whose second password
+  is silently not what you think it is.
+- Give `gh secret set` the value with `--body`, or pipe it with `printf`
+  without a newline. A secret typed through stdin ends in a newline, and the
+  build reads that newline as part of the value. Everything is trimmed now, but
+  a secret that differs only by whitespace is a bad hour to debug.
+- The alias is whatever `-alias` said. The build reads it from the store and
+  says which one it used, so it no longer has to be remembered - but if the
+  store has several keys, `KEY_ALIAS` has to name one of them.
+- Never commit the keystore (`*.jks` and `*.keystore` are ignored). Losing it
+  means no further updates: Android refuses an APK signed with a different key.
+
+Application id and namespace are `dev.birrii.lab`.
+
+`dev.rikka.shizuku:api` and `:provider` come from Maven Central; `aidl` is
+enabled in `app/build.gradle` because the service interface is defined in
+`app/src/main/aidl/dev/birrii/lab`.
+
+## Adding your own feature
+
+1. Add the call to `IUserService` (and its implementation in `UserService`).
+2. Bump `IUserService.VERSION` in the AIDL. It feeds the tag, the process name
+   and `.version()`, so a new build gets a record and a process of its own
+   instead of the one Shizuku cached for the previous build. Add the version to
+   `info()` too, which is where the app reads it from.
+3. Call it from the UI through `service`, and log the result with `addLog()`.
 
 ## License
 
-MIT for the app code in this repository. The exploit binary and the Shizuku API
-keep their own licenses; see [LICENSE](LICENSE) and
-[Contributions](docs/contributions.md#license-notes).
+MIT for the app code; see [LICENSE](LICENSE).

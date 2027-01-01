@@ -2,46 +2,63 @@ plugins {
     id 'com.android.application'
 }
 
-// The per-kernel profiles live at the repository root so the exploit can be
-// built and run without the APK. Package them as assets/conf/**, which is
-// where UserService.install() unpacks them from. conf/unsupported/ holds
-// profiles the factory kernel config cannot run (no
-// CONFIG_POSIX_CPU_TIMERS_TASK_WORK); shipping them would only let a user pick
-// one and watch it fail, so they stay out of the APK.
-def confAssets = layout.buildDirectory.dir('generated/conf-assets')
-def syncConfAssets = tasks.register('syncConfAssets', Sync) {
-    from rootProject.file('conf')
-    exclude 'unsupported/**'
-    into confAssets.map { it.dir('conf') }
+// Signing keys come from the environment, never from the repository: CI decodes
+// them from secrets, a local build can export the same four variables. With no
+// key the release build stays unsigned and still assembles.
+def signingStore = System.getenv('RELEASE_KEYSTORE')?.trim()
+def signingStorePassword = System.getenv('RELEASE_KEYSTORE_PASSWORD')?.trim()
+def signingAlias = System.getenv('RELEASE_KEY_ALIAS')?.trim()
+def signingKeyPassword = System.getenv('RELEASE_KEY_PASSWORD')?.trim()
+def signingReady = signingStore != null && file(signingStore).isFile()
+
+// The alias is read from the keystore instead of being a fourth secret to get
+// wrong: keytool writes it, and nothing about it is worth remembering.
+if (signingReady) {
+    def store = java.security.KeyStore.getInstance(file(signingStore), signingStorePassword.toCharArray())
+    def keys = store.aliases().toList().findAll { store.isKeyEntry(it) }
+    if (signingAlias == null || !keys.contains(signingAlias)) {
+        if (keys.size() != 1) {
+            throw new GradleException("RELEASE_KEY_ALIAS must name one of ${keys} in ${signingStore}")
+        }
+        logger.lifecycle("signing with ${keys[0]}, the only key in the keystore")
+        signingAlias = keys[0]
+    }
 }
 
 android {
-    namespace 'com.kpgc.timerroot'
+    namespace 'dev.birrii.lab'
     compileSdk 36
 
-    sourceSets {
-        main {
-            assets.srcDir confAssets
-        }
-    }
-
     defaultConfig {
-        applicationId 'com.kpgc.timerroot'
+        applicationId 'dev.birrii.lab'
         minSdk 30
         targetSdk 36
-        versionCode 60
-        versionName '0.60'
+        versionCode 2
+        versionName '0.2.0'
     }
 
     buildFeatures {
         aidl true
     }
 
+    signingConfigs {
+        if (signingReady) {
+            release {
+                storeFile file(signingStore)
+                storePassword signingStorePassword
+                keyAlias signingAlias
+                keyPassword signingKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
-                    'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (signingReady) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
@@ -57,13 +74,3 @@ dependencies {
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
 }
-
-// preBuild runs before every build, but merge*Assets is also invoked directly
-// by IDE and unit-test tasks, so wire the copy into it explicitly.
-tasks.named('preBuild').configure {
-    dependsOn syncConfAssets
-}
-tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }
-        .configureEach {
-            dependsOn syncConfAssets
-        }
