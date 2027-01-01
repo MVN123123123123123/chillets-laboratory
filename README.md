@@ -172,8 +172,13 @@ holds exactly those two files - anything else that turns up in it is removed.
 A profile already in place is copied to the backup directory before the new one
 is moved in, so the previous profile is never lost.
 
-Under them, **Clear Working Directory** removes `/data/local/tmp/cve99491`; the next run
-creates it again and copies both files, and the row says so until that happens.
+Under them, **Clear Working Directory** removes the payload pair from
+`/data/local/tmp/cve99491`; the next run copies both files again, and the row says so
+until that happens. What the exploit wrote there itself stays: `exp.bootid`, its
+record of the boot it fired in, and `exp2.log`, its own log. The record is what
+makes a second run in the same boot refuse to start, so clearing it would open
+exactly the door the exploit closes - the app removes the payload, not the
+exploit's memory.
 
 **Settings** — what the app remembers between launches:
 

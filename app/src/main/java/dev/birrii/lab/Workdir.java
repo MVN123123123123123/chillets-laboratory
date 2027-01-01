@@ -40,6 +40,9 @@ final class Workdir {
      */
     static final String FIRED = PATH + "/exp.bootid";
 
+    /** The exploit's own log, written with fsync per line, so it survives a panic. */
+    static final String EXPLOIT_LOG = PATH + "/exp2.log";
+
     /** Written first, renamed onto the real name once the bytes are all there. */
     private static final String TEMP = ".new";
 
@@ -182,7 +185,13 @@ final class Workdir {
         }
     }
 
+    /**
+     * Removes the payload and nothing else. exp.bootid is the exploit's record
+     * of the boot it fired in, and deleting it would let a second run start in
+     * the same boot - the one thing the exploit refuses, because the kernel
+     * state the first run left behind is what makes a second one dangerous.
+     */
     static String clear(IUserService service) throws RemoteException {
-        return service.run("rm -rf " + PATH);
+        return service.run("rm -f " + EXPLOIT + " " + PROFILE);
     }
 }

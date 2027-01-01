@@ -1071,8 +1071,10 @@ public class MainActivity extends Activity {
         workdirNote.setText("The exploit runs from " + Workdir.PATH + ", which holds "
                 + PayloadStore.EXPLOIT + " and " + PayloadStore.PROFILE + ". A run copies"
                 + " them there only when the hashes no longer match, so the pair is not"
-                + " pushed again on every run. Clearing removes the directory; the next"
-                + " run creates it again and copies both files.");
+                + " pushed again on every run. Clearing removes those two files and keeps"
+                + " what the exploit wrote itself: its record of the boot it fired in, and"
+                + " its log. Deleting the record would allow a second run in a boot the"
+                + " exploit means to refuse.");
         workdirNote.setTextColor(cOnSurfaceVariant);
         workdirNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         workdirNote.setLineSpacing(dp(3), 1f);
@@ -1318,9 +1320,23 @@ public class MainActivity extends Activity {
             final String shown = output;
             final int exit = Workdir.exitCode(shown);
             final RunOutcome outcome = RunOutcome.parse(shown);
+            /* A run that stops early leaves its reason in the exploit's own
+             * log, which is fsynced per line and so outlives a panic. */
+            String diag = "";
+            if (!outcome.finished) {
+                try {
+                    diag = service.run("tail -n 12 " + Workdir.EXPLOIT_LOG
+                            + " 2>/dev/null").trim();
+                } catch (Throwable ignored) {
+                }
+            }
+            final String own = diag;
             ui.post(() -> {
                 running = false;
                 addLog("run finished: " + outcome.summary(exit) + "\n" + tailText(shown));
+                if (!own.isEmpty()) {
+                    addLog("the exploit's own log, last lines:\n" + own);
+                }
                 if (outcome.ok()) {
                     settings().edit()
                             .putBoolean(KEY_EXPLOIT_RAN, true)
