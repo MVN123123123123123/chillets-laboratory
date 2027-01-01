@@ -72,13 +72,17 @@ wrong identity would look exactly like an exploit that failed.
 - the command is
 
   ```
+  rm -f /data/local/tmp/cve99491.run.log
   cd /data/local/tmp/cve99491 && ./exploit --mode=real_cred \
-      --profile ./profile.json --manager com.sukisu.nova 2>&1; echo "[exit $?]"
+      --profile ./profile.json --manager com.sukisu.nova \
+      > /data/local/tmp/cve99491.run.log 2>&1
+  rc=$?; echo "[exit $rc]"; cat /data/local/tmp/cve99491.run.log
   ```
 
-  The mode and the manager package are fixed for now. The echoed status is how
-  the app learns whether the run ended cleanly; the rest of the output goes to
-  the log.
+  The mode and the manager package are fixed for now. The output goes to a file
+  beside the working directory, so the app can read it while the run is still
+  going and still receive the whole text when it returns. The exit line is
+  printed before the log, so it survives a log that ends early.
 
 That directory survives reboots and even uninstalls, which is exactly why the
 hash check is there: a pair left over from an older release must not be run by
@@ -95,6 +99,18 @@ exit 0 on a path that never reached the manager:
 | `[*] module Live after N polls` and `[*] policy patch rc=0` | the manager's module is loaded and the policy patched |
 | `uid=0(root) gid=0(root) ... context=u:r:ksu:s0` | the shell ended as root in the manager's context |
 | `[+] TOTAL_SECONDS=` | the run reached its own last line |
+
+**The card carries one subject at a time.** While a run is in flight it says
+what the run is doing and counts the seconds, read from the run's log; Shizuku's
+state is not shown at all, because the run is the only thing that matters then.
+A successful run freezes the card on `Exploit ran successfully`, with the time,
+the seconds and the note that it holds until the next reboot - and dims both
+buttons, since the manager holds root and the app has nothing left to do.
+
+That record is per boot. The kernel's `boot_id` is stored with the result and
+compared on the next start, so the card comes back to the Shizuku state after a
+reboot, when everything the run arranged is gone. A failed or partial run leaves
+nothing behind: the card returns to Shizuku's state and the run can be repeated.
 
 Root and the manager together are what counts as success. Swapped credentials
 without the module are a partial run: the toast says so, Home stays as it was,

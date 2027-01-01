@@ -26,6 +26,13 @@ final class Workdir {
     static final String EXPLOIT = PATH + "/" + PayloadStore.EXPLOIT;
     static final String PROFILE = PATH + "/" + PayloadStore.PROFILE;
 
+    /**
+     * The run's output, kept beside the directory rather than in it: the
+     * directory holds the pair and nothing else. The app reads this file while
+     * the run is in flight to say what stage it reached.
+     */
+    static final String RUN_LOG = "/data/local/tmp/cve99491.run.log";
+
     /** Written first, renamed onto the real name once the bytes are all there. */
     private static final String TEMP = ".new";
 
@@ -129,12 +136,19 @@ final class Workdir {
     }
 
     /** The invocation, with the status echoed so the app can read how it ended. */
+    /**
+     * The output goes to RUN_LOG and is printed afterwards, so the app can read
+     * the file while the run is still going and still receive the whole text at
+     * the end. rc is read before anything else runs, and the exit line is
+     * printed before the log so it is in the output even if the log is cut.
+     */
     static String command() {
-        return "cd " + PATH + " && ./" + PayloadStore.EXPLOIT
+        return "rm -f " + RUN_LOG + "; cd " + PATH + " && ./" + PayloadStore.EXPLOIT
                 + " --mode=" + MODE
                 + " --profile ./" + PayloadStore.PROFILE
                 + " --manager " + MANAGER
-                + " 2>&1; echo \"[exit $?]\"";
+                + " > " + RUN_LOG + " 2>&1; rc=$?;"
+                + " echo \"[exit $rc]\"; cat " + RUN_LOG;
     }
 
     static String run(IUserService service) throws RemoteException {

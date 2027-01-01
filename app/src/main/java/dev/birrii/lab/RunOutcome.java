@@ -80,6 +80,46 @@ final class RunOutcome {
         return text.append(")").toString();
     }
 
+    /**
+     * The stages in the order the exploit prints them, which is also the order
+     * they happen in: the live card shows the furthest one the log reached.
+     */
+    private static final String[][] STAGES = {
+            {"[*] profile=", "Starting"},
+            {"[stats] mode=", "Reading the profile"},
+            {"[+] worker.func", "Computing the slide"},
+            {"oracle hit", "Reclaiming the socket slot"},
+            {"[+] self cell", "Cell placed"},
+            {"[+] uinput dev", "Finding the input device"},
+            {"[+] uinput trigger armed", "Trigger armed"},
+            {"[+] cpu0 runqueue", "Reading the run queue"},
+            {"[+] init_cred", "Reading init_cred"},
+            {"[+] task pointer verified", "Task verified"},
+            {"SELinux permissive", "SELinux permissive"},
+            {"[+] forged cred", "Forging credentials"},
+            {"[+] cred == real_cred", "Credentials swapped"},
+            {"[+] exec late-load in place", "Handing over to the manager"},
+            {"module Live after", "Manager module live"},
+            {"policy patch rc=0", "Policy patched"},
+            {"uid=0(root)", "Root in the manager context"},
+            {"[+] TOTAL_SECONDS=", "Finished"},
+    };
+
+    /** The furthest stage the log has reached, or null before the first line. */
+    static String stage(String output) {
+        String text = output == null ? "" : output;
+        String stage = null;
+        int at = -1;
+        for (String[] row : STAGES) {
+            int found = text.lastIndexOf(row[0]);
+            if (found > at) {
+                at = found;
+                stage = row[1];
+            }
+        }
+        return stage;
+    }
+
     static RunOutcome parse(String output) {
         String text = output == null ? "" : output;
         boolean swapped = text.contains("cred == real_cred");

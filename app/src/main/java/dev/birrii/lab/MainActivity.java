@@ -81,6 +81,11 @@ public class MainActivity extends Activity {
     private static final String KEY_WORKDIR_CLEARED = "workdir_cleared";
     private static final String KEY_EXPLOIT_RAN = "exploit_ran";
     private static final String KEY_EXPLOIT_RAN_AT = "exploit_ran_at";
+    private static final String KEY_EXPLOIT_SECONDS = "exploit_seconds";
+    private static final String KEY_EXPLOIT_BOOT = "exploit_boot";
+
+    /** How often the live card reads the run's log while a run is in flight. */
+    private static final long WATCH_MS = 400L;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.US);
@@ -137,6 +142,11 @@ public class MainActivity extends Activity {
     private TextView releaseStatus;
     private BottomNavigationView nav;
     private boolean inShowTab;
+
+    /** True from the press of Run until the run returns; read by the watcher. */
+    private volatile boolean running;
+    private long runStartedAt;
+    private String runStage;
 
     private String kernel = "-";
     private String selinux = "-";
@@ -252,6 +262,7 @@ public class MainActivity extends Activity {
                             .ThemeOverlay_Material3_DynamicColors_Dark, true);
         }
         initColors();
+        expireExploitState();
 
         final FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(cSurface);
@@ -758,6 +769,40 @@ public class MainActivity extends Activity {
         detailSeccomp.setText(seccomp);
         detailPageSize.setText(pageSize);
         detailShell.setText("uid=" + shellUid + " · u:r:shell:s0");
+        refreshActions();
+        refreshPayloadUi();
+    }
+
+    /**
+     * The card carries one subject at a time: the run in flight, the run that
+     * finished this boot, or Shizuku. After a successful run the connection has
+     * nothing left to say, so it is not shown until the machine reboots.
+     */
+    private void renderStatus() {
+        if (statusTitle == null) {
+            return;
+        }
+        if (running) {
+            long seconds = (SystemClock.elapsedRealtime() - runStartedAt) / 1000L;
+            styleStatus(cOnSurface, cOnSurfaceVariant);
+            styleBadge("\u25b6", cOnPrimary, cPrimary);
+            statusTitle.setText(runStage == null ? "Running" : runStage);
+            statusSubtitle.setText("Exploit running · " + seconds + " s"
+                    + (runStage == null ? " · no line yet" : ""));
+            return;
+        }
+        long at = exploitRanAt();
+        if (at > 0) {
+            String seconds = settings().getString(KEY_EXPLOIT_SECONDS, null);
+            styleStatus(cOnSurface, cOnSurfaceVariant);
+            styleBadge("\u2713", cOnPrimary, cPrimary);
+            statusTitle.setText("Exploit ran successfully");
+            statusSubtitle.setText("Root in the manager's context"
+                    + (seconds == null ? "" : " · " + seconds + " s")
+                    + " · " + clock.format(new Date(at))
+                    + " · until the next reboot");
+            return;
+        }
         if (bound) {
             statusTitle.setText("Ready");
             statusSubtitle.setText("Shizuku connected · user service bound");
@@ -776,13 +821,40 @@ public class MainActivity extends Activity {
             styleStatus(cOnSurface, cOnSurfaceVariant);
             styleBadge("?", cOnSurfaceVariant, cSurfaceContainerHighest);
         }
-        refreshActions();
-        refreshPayloadUi();
     }
 
     private void styleStatus(int titleColor, int subtitleColor) {
         statusTitle.setTextColor(titleColor);
         statusSubtitle.setTextColor(subtitleColor);
+    }
+
+    /**
+     * A run's result belongs to the boot it happened in, so it is dropped once
+     * the machine has started over. Everything the exploit arranged is gone by
+     * then, and the card has to speak about Shizuku again.
+     */
+    private void expireExploitState() {
+        if (!setting(KEY_EXPLOIT_RAN, false)) {
+            return;
+        }
+        if (Boot.same(settings().getString(KEY_EXPLOIT_BOOT, null), Boot.id())) {
+            return;
+        }
+        settings().edit()
+                .remove(KEY_EXPLOIT_RAN)
+                .remove(KEY_EXPLOIT_RAN_AT)
+                .remove(KEY_EXPLOIT_SECONDS)
+                .remove(KEY_EXPLOIT_BOOT)
+                .apply();
+        addLog("a reboot cleared the last run");
+    }
+
+    /** When this boot ran the exploit, or 0 when it has not. */
+    private long exploitRanAt() {
+        if (!setting(KEY_EXPLOIT_RAN, false)) {
+            return 0L;
+        }
+        return settings().getLong(KEY_EXPLOIT_RAN_AT, 0L);
     }
 
     // ------------------------------------------------------------------ ui
@@ -1139,6 +1211,10 @@ public class MainActivity extends Activity {
     }
 
     private void runExploit() {
+        if (exploitRanAt() > 0) {
+            toast("Already ran this boot \u00b7 reboot to run again");
+            return;
+        }
         if (!bound || service == null) {
             toast("Connect Shizuku first");
             return;
@@ -1147,8 +1223,16 @@ public class MainActivity extends Activity {
             toast("Download a release first");
             return;
         }
-        runButton.setEnabled(false);
-        runButton.setAlpha(0.38f);
+        running = true;
+        runStartedAt = SystemClock.elapsedRealtime();
+        runStage = null;
+        try {
+            /* The watcher must not read the previous run's stages. */
+            service.run("rm -f " + Workdir.RUN_LOG);
+        } catch (Throwable ignored) {
+        }
+        refreshActions();
+        startWatcher();
         addLog("run: checking " + Workdir.PATH);
         new Thread(() -> {
             String failure = null;
@@ -1175,6 +1259,7 @@ public class MainActivity extends Activity {
             if (failure != null) {
                 final String message = failure;
                 ui.post(() -> {
+                    running = false;
                     addLog("run failed: " + message);
                     toast("Run failed: " + tailText(message));
                     refreshActions();
@@ -1191,11 +1276,14 @@ public class MainActivity extends Activity {
             final int exit = Workdir.exitCode(shown);
             final RunOutcome outcome = RunOutcome.parse(shown);
             ui.post(() -> {
+                running = false;
                 addLog("run finished: " + outcome.summary(exit) + "\n" + tailText(shown));
                 if (outcome.ok()) {
                     settings().edit()
                             .putBoolean(KEY_EXPLOIT_RAN, true)
                             .putLong(KEY_EXPLOIT_RAN_AT, System.currentTimeMillis())
+                            .putString(KEY_EXPLOIT_SECONDS, outcome.seconds)
+                            .putString(KEY_EXPLOIT_BOOT, Boot.id())
                             .apply();
                     toast("Root, manager live");
                 } else if (outcome.partial()) {
@@ -1208,6 +1296,42 @@ public class MainActivity extends Activity {
                 refreshActions();
             });
         }).start();
+    }
+
+    /**
+     * Follows the log file while the run is in flight. A stage appears only once
+     * the exploit has flushed that line, so the card can sit on the clock and
+     * then jump; the verdict at the end comes from the whole output the run
+     * returns, not from this.
+     */
+    private void startWatcher() {
+        Thread watcher = new Thread(() -> {
+            while (running) {
+                String partial = null;
+                try {
+                    partial = service.run("cat " + Workdir.RUN_LOG + " 2>/dev/null");
+                } catch (Throwable ignored) {
+                    /* A busy or gone service must not end the watch. */
+                }
+                final String stage = RunOutcome.stage(partial);
+                ui.post(() -> {
+                    if (!running) {
+                        return;
+                    }
+                    if (stage != null) {
+                        runStage = stage;
+                    }
+                    renderStatus();
+                });
+                try {
+                    Thread.sleep(WATCH_MS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        });
+        watcher.setDaemon(true);
+        watcher.start();
     }
 
     private void clearWorkdir() {
@@ -1245,27 +1369,35 @@ public class MainActivity extends Activity {
      * only possible once it is. Disabled buttons are dimmed by hand because
      * their colors are single-state lists, which the theme cannot grey out.
      */
+    /**
+     * The buttons follow the card. Once the exploit has run there is nothing
+     * left for either of them to do this boot, so both go dim: the manager holds
+     * root, and the app's part is over until the machine reboots.
+     */
     private void refreshActions() {
         if (connectButton == null) {
             return;
         }
-        boolean connected = bound;
-        boolean runnable = connected && serviceVersion == IUserService.VERSION;
-        connectButton.setEnabled(!runnable);
-        connectButton.setAlpha(runnable ? 0.38f : 1f);
+        boolean frozen = !running && exploitRanAt() > 0;
+        boolean runnable = !running && !frozen
+                && bound && serviceVersion == IUserService.VERSION;
         runButton.setEnabled(runnable);
         runButton.setAlpha(runnable ? 1f : 0.38f);
+        connectButton.setEnabled(!running && !frozen && !runnable);
+        connectButton.setAlpha(runnable || running || frozen ? 0.38f : 1f);
         if (exploitState != null) {
-            long at = settings().getLong(KEY_EXPLOIT_RAN_AT, 0L);
-            if (connected && !runnable) {
+            if (running) {
+                exploitState.setText("Following the run in " + Workdir.RUN_LOG);
+            } else if (frozen) {
+                exploitState.setText("The manager holds root \u00b7 reboot to start over");
+            } else if (bound && serviceVersion != IUserService.VERSION) {
                 exploitState.setText("Service is from another build (version "
                         + serviceVersion + ") \u00b7 press Connect again");
             } else {
-                exploitState.setText(setting(KEY_EXPLOIT_RAN, false) && at > 0
-                        ? "Exploit ran as root \u00b7 " + clock.format(new Date(at))
-                        : "Exploit has not run yet");
+                exploitState.setText("Exploit has not run yet");
             }
         }
+        renderStatus();
     }
 
     /** One download block: the information, the link field, Prepare, the state. */
@@ -1730,6 +1862,7 @@ public class MainActivity extends Activity {
      */
     @Override
     protected void onDestroy() {
+        running = false;
         try {
             Shizuku.removeBinderReceivedListener(binderReceivedListener);
             Shizuku.removeBinderDeadListener(binderDeadListener);
