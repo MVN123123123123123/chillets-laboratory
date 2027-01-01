@@ -84,11 +84,24 @@ That directory survives reboots and even uninstalls, which is exactly why the
 hash check is there: a pair left over from an older release must not be run by
 mistake.
 
-Home tracks two states only: the exploit has run, or it has not. A clean exit
-sets it and shows the time; a non-zero status, a timeout or a panic that takes
-the phone down leaves it alone. The exploit itself signals nothing to the
-manager - it either gets root or the kernel panics, and the manager notices on
-its own side.
+Home tracks two states only: the exploit has run, or it has not. The state is
+read from the exploit's own lines, not from its exit status, because a run can
+exit 0 on a path that never reached the manager:
+
+| Line | What it proves |
+|---|---|
+| `[+] cred == real_cred` | the credentials were swapped |
+| `[+] exec late-load in place (cred == real_cred)` | handed on to the manager's library with the swap in place |
+| `[*] module Live after N polls` and `[*] policy patch rc=0` | the manager's module is loaded and the policy patched |
+| `uid=0(root) gid=0(root) ... context=u:r:ksu:s0` | the shell ended as root in the manager's context |
+| `[+] TOTAL_SECONDS=` | the run reached its own last line |
+
+Root and the manager together are what counts as success. Swapped credentials
+without the module are a partial run: the toast says so, Home stays as it was,
+and the log keeps the lines that stopped it, since a phone that panics mid-run
+leaves its output cut off at the same place. The exit status stays in the log
+line as well - it says how far a failing run did not get, which the markers
+alone cannot.
 
 Device rows: model, device, Android release, ABI, page size.
 Kernel rows: kernel release, SELinux mode, seccomp mode, shell uid/domain.

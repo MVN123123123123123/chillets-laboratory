@@ -1189,17 +1189,20 @@ public class MainActivity extends Activity {
             }
             final String shown = output;
             final int exit = Workdir.exitCode(shown);
+            final RunOutcome outcome = RunOutcome.parse(shown);
             ui.post(() -> {
-                if (exit == 0) {
+                addLog("run finished: " + outcome.summary(exit) + "\n" + tailText(shown));
+                if (outcome.ok()) {
                     settings().edit()
                             .putBoolean(KEY_EXPLOIT_RAN, true)
                             .putLong(KEY_EXPLOIT_RAN_AT, System.currentTimeMillis())
                             .apply();
-                    addLog("run finished (exit 0)\n" + tailText(shown));
-                    toast("Run finished");
+                    toast("Root, manager live");
+                } else if (outcome.partial()) {
+                    toast(outcome.swapped
+                            ? "Credentials swapped, manager did not come up"
+                            : "Root, manager did not come up");
                 } else {
-                    addLog("run finished with " + (exit < 0 ? "no exit status" : "exit " + exit)
-                            + "\n" + tailText(shown));
                     toast(exit < 0 ? "Run did not finish" : "Run failed (exit " + exit + ")");
                 }
                 refreshActions();
@@ -1259,7 +1262,7 @@ public class MainActivity extends Activity {
                         + serviceVersion + ") \u00b7 press Connect again");
             } else {
                 exploitState.setText(setting(KEY_EXPLOIT_RAN, false) && at > 0
-                        ? "Exploit ran \u00b7 " + clock.format(new Date(at))
+                        ? "Exploit ran as root \u00b7 " + clock.format(new Date(at))
                         : "Exploit has not run yet");
             }
         }
