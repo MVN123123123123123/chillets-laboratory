@@ -26,7 +26,7 @@ if (signingReady) {
 }
 
 android {
-    namespace 'dev.birrii.lab'
+    namespace = 'dev.birrii.lab'
     compileSdk 36
 
     defaultConfig {
@@ -38,7 +38,7 @@ android {
     }
 
     buildFeatures {
-        aidl true
+        aidl = true
     }
 
     signingConfigs {

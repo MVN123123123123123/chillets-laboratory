@@ -247,8 +247,20 @@ A push that does not ask for a build still creates a run, which finishes in
 seconds as skipped without a runner - and it no longer cancels a build that is
 already running.
 
-The runner installs platform 36 and build-tools 35.0.0, AGP 8.7.3's default and
-where `aidl` comes from, so no Android SDK has to be present already.
+The build runs on JDK 25 with Gradle 9.9.4 and AGP 9.5.3. Java 25 needs Gradle
+9.1 or newer to run the build itself; AGP 9.5 needs Gradle 9.6 and build-tools
+36.0.0, so the version is pinned there. The runner installs platform 36 and
+build-tools 36.0.0, which is also where `aidl` and `apksigner` come from, so no
+Android SDK has to be present already.
+
+The language level stays at 11 (`compileOptions` in `app/build.gradle`): the JDK
+that runs Gradle and the Java version the code is compiled against are separate
+choices, and raising the first does not require raising the second.
+
+AGP 9 no longer accepts `<uses-sdk>` in the manifest for setting the SDK
+versions, so `minSdk`, `targetSdk` and `compileSdk` live only in
+`app/build.gradle`, and the manifest carries neither the tag nor a `package`
+attribute - `namespace` is the one source of the application id.
 
 Application id and namespace are `dev.birrii.lab`.
 
